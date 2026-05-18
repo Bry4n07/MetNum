@@ -12,6 +12,7 @@ const methodOptions = [
     { value: 'muller', label: 'Muller' },
     { value: 'linear_interpolation', label: 'Interpolacion Lineal' },
     { value: 'lagrange_interpolation', label: 'Interpolacion Lagrange' },
+    { value: 'equation_solver', label: 'Ecuaciones 3x3' },
 ];
 
 const form = ref({
@@ -28,6 +29,19 @@ const form = ref({
     y0: '',
     y1: '',
     y2: '',
+    a11: '',
+    a12: '',
+    a13: '',
+    b1: '',
+    a21: '',
+    a22: '',
+    a23: '',
+    b2: '',
+    a31: '',
+    a32: '',
+    a33: '',
+    b3: '',
+    z0: '',
     f_prime: '',
     f_double_prime: '',
     x0_1: '',
@@ -54,8 +68,10 @@ const usesMuller = computed(() => form.value.method === 'muller');
 const usesLinearInterpolation = computed(() => form.value.method === 'linear_interpolation');
 const usesLagrangeInterpolation = computed(() => form.value.method === 'lagrange_interpolation');
 const usesInterpolation = computed(() => usesLinearInterpolation.value || usesLagrangeInterpolation.value);
+const usesEquationSolver = computed(() => form.value.method === 'equation_solver');
 const isMultipleRootsResult = computed(() => result.value?.method === 'multiple_roots');
 const isInterpolationResult = computed(() => ['linear_interpolation', 'lagrange_interpolation'].includes(result.value?.method));
+const isEquationSolverResult = computed(() => result.value?.method === 'equation_solver');
 const multipleResults = computed(() => result.value?.results ?? []);
 const tableColumns = computed(() => {
     const map = {
@@ -131,6 +147,15 @@ const tableColumns = computed(() => {
             { key: 'l0', label: 'L0' },
             { key: 'l1', label: 'L1' },
             { key: 'f_x', label: 'f(x)' },
+        ],
+        equation_solver: [
+            { key: 'iteration', label: 'i' },
+            { key: 'x', label: 'x' },
+            { key: 'y', label: 'y' },
+            { key: 'z', label: 'z' },
+            { key: 'ex', label: 'Ex' },
+            { key: 'ey', label: 'Ey' },
+            { key: 'ez', label: 'Ez' },
         ],
     };
 
@@ -227,6 +252,19 @@ const loadHistoryItem = (item) => {
         y0: item.y0,
         y1: item.y1,
         y2: item.y2,
+        a11: item.a11,
+        a12: item.a12,
+        a13: item.a13,
+        b1: item.b1,
+        a21: item.a21,
+        a22: item.a22,
+        a23: item.a23,
+        b2: item.b2,
+        a31: item.a31,
+        a32: item.a32,
+        a33: item.a33,
+        b3: item.b3,
+        z0: item.z0,
         f_prime: item.f_prime,
         f_double_prime: item.f_double_prime,
         x0_1: item.x0_1,
@@ -265,6 +303,19 @@ const calculate = async () => {
             y0: form.value.y0,
             y1: form.value.y1,
             y2: form.value.y2,
+            a11: form.value.a11,
+            a12: form.value.a12,
+            a13: form.value.a13,
+            b1: form.value.b1,
+            a21: form.value.a21,
+            a22: form.value.a22,
+            a23: form.value.a23,
+            b2: form.value.b2,
+            a31: form.value.a31,
+            a32: form.value.a32,
+            a33: form.value.a33,
+            b3: form.value.b3,
+            z0: form.value.z0,
             f_prime: form.value.f_prime,
             f_double_prime: form.value.f_double_prime,
             x0_1: form.value.x0_1,
@@ -274,7 +325,15 @@ const calculate = async () => {
             tolerance: form.value.tolerance,
             max_iterations: form.value.max_iterations,
             success: response.data.success,
-            root: response.data.root ?? response.data.results?.[0]?.root ?? response.data.y ?? null,
+            root: response.data.root
+                ?? response.data.results?.[0]?.root
+                ?? response.data.y
+                ?? (
+                    response.data.solution
+                        ? `(${response.data.solution.x}, ${response.data.solution.y}, ${response.data.solution.z})`
+                        : null
+                ),
+            solution: response.data.solution ?? null,
             message: response.data.message,
             at: new Date().toISOString(),
         });
@@ -315,6 +374,10 @@ const historySummary = (item) => {
         return `x=${item.x}, x0=${item.x0}, y0=${item.y0}, x1=${item.x1}, y1=${item.y1}`;
     }
 
+    if (item.method === 'equation_solver') {
+        return `x0=${item.x0 ?? 0}, y0=${item.y0 ?? 0}, z0=${item.z0 ?? 0}`;
+    }
+
     return '';
 };
 </script>
@@ -333,7 +396,7 @@ const historySummary = (item) => {
                     MetNum
                 </h1>
                 <p class="mt-2 max-w-2xl text-sm text-slate-300 sm:text-base">
-                    Calculo numerico de raices e interpolaciones con Biseccion, Regla Falsa, Newton, Secante, Muller, Raices Multiples, Interpolacion Lineal y Lagrange.
+                    Calculo numerico de raices, interpolaciones y ecuaciones con Biseccion, Regla Falsa, Newton, Secante, Muller, Raices Multiples, Interpolacion Lineal, Lagrange y Gauss-Seidel 3x3.
                 </p>
             </div>
 
@@ -354,7 +417,7 @@ const historySummary = (item) => {
                             </select>
                         </label>
 
-                        <label v-if="!usesInterpolation" class="sm:col-span-2">
+                        <label v-if="!usesInterpolation && !usesEquationSolver" class="sm:col-span-2">
                             <span class="mb-1 block text-sm text-slate-300">Funcion f(x)</span>
                             <input
                                 v-model="form.function"
@@ -375,6 +438,72 @@ const historySummary = (item) => {
                                 :required="usesInterpolation"
                             />
                         </label>
+
+                        <template v-if="usesEquationSolver">
+                            <label>
+                                <span class="mb-1 block text-sm text-slate-300">a11</span>
+                                <input v-model.number="form.a11" type="number" step="any" class="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-slate-100 focus:border-cyan-400 focus:outline-none" :required="usesEquationSolver" />
+                            </label>
+                            <label>
+                                <span class="mb-1 block text-sm text-slate-300">a12</span>
+                                <input v-model.number="form.a12" type="number" step="any" class="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-slate-100 focus:border-cyan-400 focus:outline-none" :required="usesEquationSolver" />
+                            </label>
+                            <label>
+                                <span class="mb-1 block text-sm text-slate-300">a13</span>
+                                <input v-model.number="form.a13" type="number" step="any" class="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-slate-100 focus:border-cyan-400 focus:outline-none" :required="usesEquationSolver" />
+                            </label>
+                            <label>
+                                <span class="mb-1 block text-sm text-slate-300">b1</span>
+                                <input v-model.number="form.b1" type="number" step="any" class="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-slate-100 focus:border-cyan-400 focus:outline-none" :required="usesEquationSolver" />
+                            </label>
+
+                            <label>
+                                <span class="mb-1 block text-sm text-slate-300">a21</span>
+                                <input v-model.number="form.a21" type="number" step="any" class="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-slate-100 focus:border-cyan-400 focus:outline-none" :required="usesEquationSolver" />
+                            </label>
+                            <label>
+                                <span class="mb-1 block text-sm text-slate-300">a22</span>
+                                <input v-model.number="form.a22" type="number" step="any" class="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-slate-100 focus:border-cyan-400 focus:outline-none" :required="usesEquationSolver" />
+                            </label>
+                            <label>
+                                <span class="mb-1 block text-sm text-slate-300">a23</span>
+                                <input v-model.number="form.a23" type="number" step="any" class="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-slate-100 focus:border-cyan-400 focus:outline-none" :required="usesEquationSolver" />
+                            </label>
+                            <label>
+                                <span class="mb-1 block text-sm text-slate-300">b2</span>
+                                <input v-model.number="form.b2" type="number" step="any" class="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-slate-100 focus:border-cyan-400 focus:outline-none" :required="usesEquationSolver" />
+                            </label>
+
+                            <label>
+                                <span class="mb-1 block text-sm text-slate-300">a31</span>
+                                <input v-model.number="form.a31" type="number" step="any" class="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-slate-100 focus:border-cyan-400 focus:outline-none" :required="usesEquationSolver" />
+                            </label>
+                            <label>
+                                <span class="mb-1 block text-sm text-slate-300">a32</span>
+                                <input v-model.number="form.a32" type="number" step="any" class="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-slate-100 focus:border-cyan-400 focus:outline-none" :required="usesEquationSolver" />
+                            </label>
+                            <label>
+                                <span class="mb-1 block text-sm text-slate-300">a33</span>
+                                <input v-model.number="form.a33" type="number" step="any" class="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-slate-100 focus:border-cyan-400 focus:outline-none" :required="usesEquationSolver" />
+                            </label>
+                            <label>
+                                <span class="mb-1 block text-sm text-slate-300">b3</span>
+                                <input v-model.number="form.b3" type="number" step="any" class="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-slate-100 focus:border-cyan-400 focus:outline-none" :required="usesEquationSolver" />
+                            </label>
+
+                            <label>
+                                <span class="mb-1 block text-sm text-slate-300">x0 (opcional)</span>
+                                <input v-model.number="form.x0" type="number" step="any" class="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-slate-100 focus:border-cyan-400 focus:outline-none" />
+                            </label>
+                            <label>
+                                <span class="mb-1 block text-sm text-slate-300">y0 (opcional)</span>
+                                <input v-model.number="form.y0" type="number" step="any" class="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-slate-100 focus:border-cyan-400 focus:outline-none" />
+                            </label>
+                            <label>
+                                <span class="mb-1 block text-sm text-slate-300">z0 (opcional)</span>
+                                <input v-model.number="form.z0" type="number" step="any" class="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-slate-100 focus:border-cyan-400 focus:outline-none" />
+                            </label>
+                        </template>
 
                         <label v-if="usesInterval">
                             <span class="mb-1 block text-sm text-slate-300">a</span>
@@ -631,7 +760,7 @@ const historySummary = (item) => {
 
                     <div v-if="hasResult" class="mt-5 rounded-lg border border-slate-800 bg-slate-950/70 p-4">
                         <h3 class="text-sm font-medium text-slate-200">Resultado</h3>
-                        <div v-if="!isMultipleRootsResult && !isInterpolationResult" class="mt-2 grid gap-2 text-sm text-slate-300 sm:grid-cols-2">
+                        <div v-if="!isMultipleRootsResult && !isInterpolationResult && !isEquationSolverResult" class="mt-2 grid gap-2 text-sm text-slate-300 sm:grid-cols-2">
                             <p><span class="text-slate-400">Metodo:</span> {{ result.method }}</p>
                             <p><span class="text-slate-400">Exito:</span> {{ result.success ? 'Si' : 'No' }}</p>
                             <p><span class="text-slate-400">Raiz:</span> {{ result.root ?? 'N/A' }}</p>
@@ -646,6 +775,17 @@ const historySummary = (item) => {
                             <p><span class="text-slate-400">x:</span> {{ result.x }}</p>
                             <p><span class="text-slate-400">y:</span> {{ result.y ?? 'N/A' }}</p>
                             <p><span class="text-slate-400">Filas:</span> {{ resultSteps.length }}</p>
+                            <p class="sm:col-span-2"><span class="text-slate-400">Mensaje:</span> {{ result.message }}</p>
+                        </div>
+
+                        <div v-else-if="isEquationSolverResult" class="mt-2 grid gap-2 text-sm text-slate-300 sm:grid-cols-2">
+                            <p><span class="text-slate-400">Metodo:</span> {{ result.method }}</p>
+                            <p><span class="text-slate-400">Exito:</span> {{ result.success ? 'Si' : 'No' }}</p>
+                            <p><span class="text-slate-400">x:</span> {{ result.solution?.x ?? 'N/A' }}</p>
+                            <p><span class="text-slate-400">y:</span> {{ result.solution?.y ?? 'N/A' }}</p>
+                            <p><span class="text-slate-400">z:</span> {{ result.solution?.z ?? 'N/A' }}</p>
+                            <p><span class="text-slate-400">Tolerancia:</span> {{ result.tolerance }}</p>
+                            <p><span class="text-slate-400">Iteraciones:</span> {{ resultSteps.length }}</p>
                             <p class="sm:col-span-2"><span class="text-slate-400">Mensaje:</span> {{ result.message }}</p>
                         </div>
 

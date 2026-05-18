@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Services\MetNum\MathEvaluator;
 use App\Services\MetNum\Methods\BisectionMethod;
+use App\Services\MetNum\Methods\EquationSolverMethod;
 use App\Services\MetNum\Methods\FalsePositionMethod;
 use App\Services\MetNum\Methods\LagrangeInterpolationMethod;
 use App\Services\MetNum\Methods\LinearInterpolationMethod;
@@ -27,8 +28,8 @@ class MetNumController extends Controller
     public function calculate(Request $request): JsonResponse
     {
         $validated = $request->validate([
-            'method' => ['required', 'string', 'in:bisection,false_position,newton,secant,multiple_roots,muller,linear_interpolation,lagrange_interpolation'],
-            'function' => ['required_unless:method,linear_interpolation,lagrange_interpolation', 'string'],
+            'method' => ['required', 'string', 'in:bisection,false_position,newton,secant,multiple_roots,muller,linear_interpolation,lagrange_interpolation,equation_solver'],
+            'function' => ['required_unless:method,linear_interpolation,lagrange_interpolation,equation_solver', 'string'],
             'a' => ['required_if:method,bisection,false_position', 'numeric'],
             'b' => ['required_if:method,bisection,false_position', 'numeric'],
             'xi' => ['required_if:method,newton,secant', 'numeric'],
@@ -40,6 +41,19 @@ class MetNumController extends Controller
             'y0' => ['required_if:method,lagrange_interpolation', 'numeric'],
             'y1' => ['required_if:method,linear_interpolation,lagrange_interpolation', 'numeric'],
             'y2' => ['required_if:method,linear_interpolation', 'numeric'],
+            'a11' => ['required_if:method,equation_solver', 'numeric'],
+            'a12' => ['required_if:method,equation_solver', 'numeric'],
+            'a13' => ['required_if:method,equation_solver', 'numeric'],
+            'b1' => ['required_if:method,equation_solver', 'numeric'],
+            'a21' => ['required_if:method,equation_solver', 'numeric'],
+            'a22' => ['required_if:method,equation_solver', 'numeric'],
+            'a23' => ['required_if:method,equation_solver', 'numeric'],
+            'b2' => ['required_if:method,equation_solver', 'numeric'],
+            'a31' => ['required_if:method,equation_solver', 'numeric'],
+            'a32' => ['required_if:method,equation_solver', 'numeric'],
+            'a33' => ['required_if:method,equation_solver', 'numeric'],
+            'b3' => ['required_if:method,equation_solver', 'numeric'],
+            'z0' => ['nullable', 'numeric'],
             'f_prime' => ['required_if:method,newton,multiple_roots', 'string'],
             'f_double_prime' => ['required_if:method,multiple_roots', 'string'],
             'x0_1' => ['nullable', 'numeric'],
@@ -63,6 +77,19 @@ class MetNumController extends Controller
         $y0 = isset($validated['y0']) ? (float) $validated['y0'] : null;
         $y1 = isset($validated['y1']) ? (float) $validated['y1'] : null;
         $y2 = isset($validated['y2']) ? (float) $validated['y2'] : null;
+        $a11 = isset($validated['a11']) ? (float) $validated['a11'] : null;
+        $a12 = isset($validated['a12']) ? (float) $validated['a12'] : null;
+        $a13 = isset($validated['a13']) ? (float) $validated['a13'] : null;
+        $b1 = isset($validated['b1']) ? (float) $validated['b1'] : null;
+        $a21 = isset($validated['a21']) ? (float) $validated['a21'] : null;
+        $a22 = isset($validated['a22']) ? (float) $validated['a22'] : null;
+        $a23 = isset($validated['a23']) ? (float) $validated['a23'] : null;
+        $b2 = isset($validated['b2']) ? (float) $validated['b2'] : null;
+        $a31 = isset($validated['a31']) ? (float) $validated['a31'] : null;
+        $a32 = isset($validated['a32']) ? (float) $validated['a32'] : null;
+        $a33 = isset($validated['a33']) ? (float) $validated['a33'] : null;
+        $b3 = isset($validated['b3']) ? (float) $validated['b3'] : null;
+        $z0 = isset($validated['z0']) ? (float) $validated['z0'] : 0.0;
         $fPrime = $validated['f_prime'] ?? null;
         $fDoublePrime = $validated['f_double_prime'] ?? null;
         $initialValues = array_values(array_filter(
@@ -99,6 +126,25 @@ class MetNumController extends Controller
                 'muller' => (new MullerMethod($evaluator))->solve($function, (float) $x0, (float) $x1, (float) $x2, $tolerance, $maxIterations),
                 'linear_interpolation' => (new LinearInterpolationMethod())->solve((float) $x, (float) $x1, (float) $y1, (float) $x2, (float) $y2),
                 'lagrange_interpolation' => (new LagrangeInterpolationMethod())->solve((float) $x, (float) $x0, (float) $y0, (float) $x1, (float) $y1),
+                'equation_solver' => (new EquationSolverMethod())->solve(
+                    (float) $a11,
+                    (float) $a12,
+                    (float) $a13,
+                    (float) $b1,
+                    (float) $a21,
+                    (float) $a22,
+                    (float) $a23,
+                    (float) $b2,
+                    (float) $a31,
+                    (float) $a32,
+                    (float) $a33,
+                    (float) $b3,
+                    $x0 !== null ? (float) $x0 : 0.0,
+                    $y0 !== null ? (float) $y0 : 0.0,
+                    (float) $z0,
+                    $tolerance,
+                    $maxIterations
+                ),
                 'multiple_roots' => (new MultipleRootsMethod($evaluator))->solve(
                     $function,
                     (string) $fPrime,
@@ -130,6 +176,18 @@ class MetNumController extends Controller
                     'y' => null,
                     'message' => $exception->getMessage(),
                     'iterations' => [],
+                ], 422);
+            }
+
+            if ($method === 'equation_solver') {
+                return response()->json([
+                    'success' => false,
+                    'method' => 'equation_solver',
+                    'tolerance' => $tolerance,
+                    'solution' => null,
+                    'root' => null,
+                    'iterations' => [],
+                    'message' => $exception->getMessage(),
                 ], 422);
             }
 
