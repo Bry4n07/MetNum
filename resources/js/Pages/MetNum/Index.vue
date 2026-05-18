@@ -9,6 +9,7 @@ const methodOptions = [
     { value: 'newton', label: 'Newton' },
     { value: 'secant', label: 'Secante' },
     { value: 'multiple_roots', label: 'Raices Multiples' },
+    { value: 'muller', label: 'Muller' },
 ];
 
 const form = ref({
@@ -18,6 +19,9 @@ const form = ref({
     b: '',
     xi: '',
     xi_1: '',
+    x0: '',
+    x1: '',
+    x2: '',
     f_prime: '',
     f_double_prime: '',
     x0_1: '',
@@ -40,6 +44,7 @@ const usesInterval = computed(() => ['bisection', 'false_position'].includes(for
 const usesNewton = computed(() => form.value.method === 'newton');
 const usesSecant = computed(() => form.value.method === 'secant');
 const usesMultipleRoots = computed(() => form.value.method === 'multiple_roots');
+const usesMuller = computed(() => form.value.method === 'muller');
 const isMultipleRootsResult = computed(() => result.value?.method === 'multiple_roots');
 const multipleResults = computed(() => result.value?.results ?? []);
 const tableColumns = computed(() => {
@@ -80,6 +85,24 @@ const tableColumns = computed(() => {
             { key: 'f_xi', label: 'f(xi)' },
             { key: 'xr', label: 'xr' },
             { key: 't', label: 'T' },
+        ],
+        muller: [
+            { key: 'iteration', label: 'i' },
+            { key: 'x0', label: 'x0' },
+            { key: 'x1', label: 'x1' },
+            { key: 'x2', label: 'x2' },
+            { key: 'f_x0', label: 'f(x0)' },
+            { key: 'f_x1', label: 'f(x1)' },
+            { key: 'f_x2', label: 'f(x2)' },
+            { key: 'h0', label: 'h0' },
+            { key: 'h1', label: 'h1' },
+            { key: 'd0', label: 'd0' },
+            { key: 'd1', label: 'd1' },
+            { key: 'a', label: 'a' },
+            { key: 'b', label: 'b' },
+            { key: 'c', label: 'c' },
+            { key: 'x3', label: 'x3' },
+            { key: 'err', label: 'Err' },
         ],
     };
 
@@ -169,6 +192,9 @@ const loadHistoryItem = (item) => {
         b: item.b,
         xi: item.xi,
         xi_1: item.xi_1,
+        x0: item.x0,
+        x1: item.x1,
+        x2: item.x2,
         f_prime: item.f_prime,
         f_double_prime: item.f_double_prime,
         x0_1: item.x0_1,
@@ -200,6 +226,9 @@ const calculate = async () => {
             b: form.value.b,
             xi: form.value.xi,
             xi_1: form.value.xi_1,
+            x0: form.value.x0,
+            x1: form.value.x1,
+            x2: form.value.x2,
             f_prime: form.value.f_prime,
             f_double_prime: form.value.f_double_prime,
             x0_1: form.value.x0_1,
@@ -234,6 +263,10 @@ const historySummary = (item) => {
         return `xi_1=${item.xi_1}, xi=${item.xi}`;
     }
 
+    if (item.method === 'muller') {
+        return `x0=${item.x0}, x1=${item.x1}, x2=${item.x2}`;
+    }
+
     if (item.method === 'multiple_roots') {
         return `x0=[${[item.x0_1, item.x0_2, item.x0_3, item.x0_4].filter((value) => value !== '' && value !== null && value !== undefined).join(', ')}]`;
     }
@@ -256,7 +289,7 @@ const historySummary = (item) => {
                     MetNum
                 </h1>
                 <p class="mt-2 max-w-2xl text-sm text-slate-300 sm:text-base">
-                    Calculo numerico de raices con Biseccion, Regla Falsa, Newton, Secante y Raices Multiples.
+                    Calculo numerico de raices con Biseccion, Regla Falsa, Newton, Secante, Muller y Raices Multiples.
                 </p>
             </div>
 
@@ -329,6 +362,39 @@ const historySummary = (item) => {
                                 step="any"
                                 class="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-slate-100 focus:border-cyan-400 focus:outline-none"
                                 :required="usesSecant"
+                            />
+                        </label>
+
+                        <label v-if="usesMuller">
+                            <span class="mb-1 block text-sm text-slate-300">x0</span>
+                            <input
+                                v-model.number="form.x0"
+                                type="number"
+                                step="any"
+                                class="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-slate-100 focus:border-cyan-400 focus:outline-none"
+                                :required="usesMuller"
+                            />
+                        </label>
+
+                        <label v-if="usesMuller">
+                            <span class="mb-1 block text-sm text-slate-300">x1</span>
+                            <input
+                                v-model.number="form.x1"
+                                type="number"
+                                step="any"
+                                class="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-slate-100 focus:border-cyan-400 focus:outline-none"
+                                :required="usesMuller"
+                            />
+                        </label>
+
+                        <label v-if="usesMuller">
+                            <span class="mb-1 block text-sm text-slate-300">x2</span>
+                            <input
+                                v-model.number="form.x2"
+                                type="number"
+                                step="any"
+                                class="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-slate-100 focus:border-cyan-400 focus:outline-none"
+                                :required="usesMuller"
                             />
                         </label>
 

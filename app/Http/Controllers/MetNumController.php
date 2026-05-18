@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Services\MetNum\MathEvaluator;
 use App\Services\MetNum\Methods\BisectionMethod;
 use App\Services\MetNum\Methods\FalsePositionMethod;
+use App\Services\MetNum\Methods\MullerMethod;
 use App\Services\MetNum\Methods\MultipleRootsMethod;
 use App\Services\MetNum\Methods\NewtonMethod;
 use App\Services\MetNum\Methods\SecantMethod;
@@ -24,12 +25,15 @@ class MetNumController extends Controller
     public function calculate(Request $request): JsonResponse
     {
         $validated = $request->validate([
-            'method' => ['required', 'string', 'in:bisection,false_position,newton,secant,multiple_roots'],
+            'method' => ['required', 'string', 'in:bisection,false_position,newton,secant,multiple_roots,muller'],
             'function' => ['required', 'string'],
             'a' => ['required_if:method,bisection,false_position', 'numeric'],
             'b' => ['required_if:method,bisection,false_position', 'numeric'],
             'xi' => ['required_if:method,newton,secant', 'numeric'],
             'xi_1' => ['required_if:method,secant', 'numeric'],
+            'x0' => ['required_if:method,muller', 'numeric'],
+            'x1' => ['required_if:method,muller', 'numeric'],
+            'x2' => ['required_if:method,muller', 'numeric'],
             'f_prime' => ['required_if:method,newton,multiple_roots', 'string'],
             'f_double_prime' => ['required_if:method,multiple_roots', 'string'],
             'x0_1' => ['nullable', 'numeric'],
@@ -46,6 +50,9 @@ class MetNumController extends Controller
         $b = isset($validated['b']) ? (float) $validated['b'] : null;
         $xi = isset($validated['xi']) ? (float) $validated['xi'] : null;
         $xi1 = isset($validated['xi_1']) ? (float) $validated['xi_1'] : null;
+        $x0 = isset($validated['x0']) ? (float) $validated['x0'] : null;
+        $x1 = isset($validated['x1']) ? (float) $validated['x1'] : null;
+        $x2 = isset($validated['x2']) ? (float) $validated['x2'] : null;
         $fPrime = $validated['f_prime'] ?? null;
         $fDoublePrime = $validated['f_double_prime'] ?? null;
         $initialValues = array_values(array_filter(
@@ -79,6 +86,7 @@ class MetNumController extends Controller
                 'false_position' => (new FalsePositionMethod($evaluator))->solve($function, (float) $a, (float) $b, $tolerance, $maxIterations),
                 'newton' => (new NewtonMethod($evaluator))->solve($function, (string) $fPrime, (float) $xi, $tolerance, $maxIterations),
                 'secant' => (new SecantMethod($evaluator))->solve($function, (float) $xi1, (float) $xi, $tolerance, $maxIterations),
+                'muller' => (new MullerMethod($evaluator))->solve($function, (float) $x0, (float) $x1, (float) $x2, $tolerance, $maxIterations),
                 'multiple_roots' => (new MultipleRootsMethod($evaluator))->solve(
                     $function,
                     (string) $fPrime,
