@@ -1,0 +1,87 @@
+<?php
+
+namespace App\Services\MetNum\Methods;
+
+use App\Services\MetNum\MathEvaluator;
+
+class BisectionMethod
+{
+    public function __construct(private readonly MathEvaluator $evaluator)
+    {
+    }
+
+    public function solve(
+        string $function,
+        float $a,
+        float $b,
+        float $tolerance = 0.001,
+        int $maxIterations = 100
+    ): array {
+        $fa = $this->evaluator->evaluate($function, $a);
+        $fb = $this->evaluator->evaluate($function, $b);
+
+        if ($fa * $fb >= 0) {
+            return [
+                'method' => 'bisection',
+                'root' => null,
+                'tolerance' => $tolerance,
+                'iterations' => 0,
+                'message' => 'No se puede aplicar Biseccion: no hay cambio de signo en [a, b].',
+                'success' => false,
+                'steps' => [],
+            ];
+        }
+
+        $steps = [];
+        $previousXr = null;
+
+        for ($i = 1; $i <= $maxIterations; $i++) {
+            $xr = ($a + $b) / 2;
+            $fxr = $this->evaluator->evaluate($function, $xr);
+            $t = $previousXr === null ? null : abs($xr - $previousXr);
+
+            $steps[] = [
+                'iteration' => $i,
+                'a' => $a,
+                'b' => $b,
+                'xr' => $xr,
+                'f_a' => $fa,
+                'f_b' => $fb,
+                'f_xr' => $fxr,
+                't' => $t,
+            ];
+
+            if (abs($fxr) < $tolerance || ($t !== null && $t < $tolerance)) {
+                return [
+                    'method' => 'bisection',
+                    'root' => $xr,
+                    'tolerance' => $tolerance,
+                    'iterations' => $i,
+                    'message' => 'Biseccion convergio correctamente.',
+                    'success' => true,
+                    'steps' => $steps,
+                ];
+            }
+
+            if ($fa * $fxr < 0) {
+                $b = $xr;
+                $fb = $fxr;
+            } else {
+                $a = $xr;
+                $fa = $fxr;
+            }
+
+            $previousXr = $xr;
+        }
+
+        return [
+            'method' => 'bisection',
+            'root' => $previousXr,
+            'tolerance' => $tolerance,
+            'iterations' => $maxIterations,
+            'message' => 'Biseccion no convergio en el maximo de iteraciones.',
+            'success' => false,
+            'steps' => $steps,
+        ];
+    }
+}
