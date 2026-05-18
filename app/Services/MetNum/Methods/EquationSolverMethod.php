@@ -29,7 +29,6 @@ class EquationSolverMethod
                 'method' => 'equation_solver',
                 'tolerance' => $tolerance,
                 'solution' => null,
-                'root' => null,
                 'iterations' => [],
                 'message' => 'No se puede aplicar Gauss-Seidel porque hay un cero en la diagonal principal (a11, a22 o a33).',
             ];
@@ -66,21 +65,16 @@ class EquationSolverMethod
             if ($ex <= $tolerance && $ey <= $tolerance && $ez <= $tolerance) {
                 return [
                     'success' => true,
-                    'method' => 'equation_solver',
-                    'tolerance' => $tolerance,
-                    'solution' => [
-                        'x' => $x,
-                        'y' => $y,
-                        'z' => $z,
-                    ],
-                    'root' => [
-                        'x' => $x,
-                        'y' => $y,
-                        'z' => $z,
-                    ],
-                    'iterations' => $rows,
-                    'message' => 'Gauss-Seidel convergio correctamente.',
-                ];
+                'method' => 'equation_solver',
+                'tolerance' => $tolerance,
+                'solution' => [
+                    'x' => $x,
+                    'y' => $y,
+                    'z' => $z,
+                ],
+                'iterations' => $rows,
+                'message' => 'Gauss-Seidel convergio correctamente.',
+            ];
             }
         }
 
@@ -89,11 +83,6 @@ class EquationSolverMethod
             'method' => 'equation_solver',
             'tolerance' => $tolerance,
             'solution' => [
-                'x' => $x,
-                'y' => $y,
-                'z' => $z,
-            ],
-            'root' => [
                 'x' => $x,
                 'y' => $y,
                 'z' => $z,

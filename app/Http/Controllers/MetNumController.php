@@ -185,7 +185,6 @@ class MetNumController extends Controller
                     'method' => 'equation_solver',
                     'tolerance' => $tolerance,
                     'solution' => null,
-                    'root' => null,
                     'iterations' => [],
                     'message' => $exception->getMessage(),
                 ], 422);
