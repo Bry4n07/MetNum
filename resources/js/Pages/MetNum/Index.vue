@@ -8,6 +8,7 @@ const methodOptions = [
     { value: 'false_position', label: 'Regla Falsa' },
     { value: 'newton', label: 'Newton' },
     { value: 'secant', label: 'Secante' },
+    { value: 'multiple_roots', label: 'Raices Multiples' },
 ];
 
 const form = ref({
@@ -18,6 +19,11 @@ const form = ref({
     xi: '',
     xi_1: '',
     f_prime: '',
+    f_double_prime: '',
+    x0_1: '',
+    x0_2: '',
+    x0_3: '',
+    x0_4: '',
     tolerance: 0.001,
     max_iterations: 100,
 });
@@ -33,6 +39,9 @@ const resultSteps = computed(() => result.value?.steps ?? []);
 const usesInterval = computed(() => ['bisection', 'false_position'].includes(form.value.method));
 const usesNewton = computed(() => form.value.method === 'newton');
 const usesSecant = computed(() => form.value.method === 'secant');
+const usesMultipleRoots = computed(() => form.value.method === 'multiple_roots');
+const isMultipleRootsResult = computed(() => result.value?.method === 'multiple_roots');
+const multipleResults = computed(() => result.value?.results ?? []);
 const tableColumns = computed(() => {
     const map = {
         bisection: [
@@ -76,6 +85,59 @@ const tableColumns = computed(() => {
 
     return map[result.value?.method] ?? map.bisection;
 });
+const multipleRootsChartPoints = computed(() => (isMultipleRootsResult.value ? (result.value?.chart_points ?? []) : []));
+const chartWidth = 640;
+const chartHeight = 260;
+const chartPadding = 26;
+const chartBounds = computed(() => {
+    const points = multipleRootsChartPoints.value;
+
+    if (!points.length) {
+        return { minX: -1, maxX: 1, minY: -1, maxY: 1 };
+    }
+
+    let minX = points[0].x;
+    let maxX = points[0].x;
+    let minY = points[0].y;
+    let maxY = points[0].y;
+
+    for (const point of points) {
+        if (point.x < minX) minX = point.x;
+        if (point.x > maxX) maxX = point.x;
+        if (point.y < minY) minY = point.y;
+        if (point.y > maxY) maxY = point.y;
+    }
+
+    if (minX === maxX) {
+        minX -= 1;
+        maxX += 1;
+    }
+
+    if (minY === maxY) {
+        minY -= 1;
+        maxY += 1;
+    }
+
+    return { minX, maxX, minY, maxY };
+});
+const mapChartX = (x) => {
+    const { minX, maxX } = chartBounds.value;
+    return chartPadding + ((x - minX) / (maxX - minX)) * (chartWidth - (chartPadding * 2));
+};
+const mapChartY = (y) => {
+    const { minY, maxY } = chartBounds.value;
+    return chartHeight - chartPadding - ((y - minY) / (maxY - minY)) * (chartHeight - (chartPadding * 2));
+};
+const chartPolyline = computed(() => multipleRootsChartPoints.value.map((point) => `${mapChartX(point.x)},${mapChartY(point.y)}`).join(' '));
+const zeroAxisY = computed(() => {
+    const { minY, maxY } = chartBounds.value;
+
+    if (0 < minY || 0 > maxY) {
+        return null;
+    }
+
+    return mapChartY(0);
+});
 
 onMounted(() => {
     try {
@@ -108,6 +170,11 @@ const loadHistoryItem = (item) => {
         xi: item.xi,
         xi_1: item.xi_1,
         f_prime: item.f_prime,
+        f_double_prime: item.f_double_prime,
+        x0_1: item.x0_1,
+        x0_2: item.x0_2,
+        x0_3: item.x0_3,
+        x0_4: item.x0_4,
         tolerance: item.tolerance,
         max_iterations: item.max_iterations,
     };
@@ -134,10 +201,15 @@ const calculate = async () => {
             xi: form.value.xi,
             xi_1: form.value.xi_1,
             f_prime: form.value.f_prime,
+            f_double_prime: form.value.f_double_prime,
+            x0_1: form.value.x0_1,
+            x0_2: form.value.x0_2,
+            x0_3: form.value.x0_3,
+            x0_4: form.value.x0_4,
             tolerance: form.value.tolerance,
             max_iterations: form.value.max_iterations,
             success: response.data.success,
-            root: response.data.root,
+            root: response.data.root ?? response.data.results?.[0]?.root ?? null,
             message: response.data.message,
             at: new Date().toISOString(),
         });
@@ -162,6 +234,10 @@ const historySummary = (item) => {
         return `xi_1=${item.xi_1}, xi=${item.xi}`;
     }
 
+    if (item.method === 'multiple_roots') {
+        return `x0=[${[item.x0_1, item.x0_2, item.x0_3, item.x0_4].filter((value) => value !== '' && value !== null && value !== undefined).join(', ')}]`;
+    }
+
     return '';
 };
 </script>
@@ -180,7 +256,7 @@ const historySummary = (item) => {
                     MetNum
                 </h1>
                 <p class="mt-2 max-w-2xl text-sm text-slate-300 sm:text-base">
-                    Calculo numerico de raices con Biseccion, Regla Falsa, Newton y Secante.
+                    Calculo numerico de raices con Biseccion, Regla Falsa, Newton, Secante y Raices Multiples.
                 </p>
             </div>
 
@@ -256,14 +332,65 @@ const historySummary = (item) => {
                             />
                         </label>
 
-                        <label v-if="usesNewton" class="sm:col-span-2">
+                        <label v-if="usesNewton || usesMultipleRoots" class="sm:col-span-2">
                             <span class="mb-1 block text-sm text-slate-300">Funcion derivada f'(x)</span>
                             <input
                                 v-model="form.f_prime"
                                 type="text"
                                 placeholder="3*x^2 - 2"
                                 class="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-slate-100 placeholder-slate-500 focus:border-cyan-400 focus:outline-none"
-                                :required="usesNewton"
+                                :required="usesNewton || usesMultipleRoots"
+                            />
+                        </label>
+
+                        <label v-if="usesMultipleRoots" class="sm:col-span-2">
+                            <span class="mb-1 block text-sm text-slate-300">Funcion segunda derivada f''(x)</span>
+                            <input
+                                v-model="form.f_double_prime"
+                                type="text"
+                                placeholder="6*x"
+                                class="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-slate-100 placeholder-slate-500 focus:border-cyan-400 focus:outline-none"
+                                :required="usesMultipleRoots"
+                            />
+                        </label>
+
+                        <label v-if="usesMultipleRoots">
+                            <span class="mb-1 block text-sm text-slate-300">x0_1</span>
+                            <input
+                                v-model.number="form.x0_1"
+                                type="number"
+                                step="any"
+                                class="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-slate-100 focus:border-cyan-400 focus:outline-none"
+                            />
+                        </label>
+
+                        <label v-if="usesMultipleRoots">
+                            <span class="mb-1 block text-sm text-slate-300">x0_2</span>
+                            <input
+                                v-model.number="form.x0_2"
+                                type="number"
+                                step="any"
+                                class="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-slate-100 focus:border-cyan-400 focus:outline-none"
+                            />
+                        </label>
+
+                        <label v-if="usesMultipleRoots">
+                            <span class="mb-1 block text-sm text-slate-300">x0_3</span>
+                            <input
+                                v-model.number="form.x0_3"
+                                type="number"
+                                step="any"
+                                class="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-slate-100 focus:border-cyan-400 focus:outline-none"
+                            />
+                        </label>
+
+                        <label v-if="usesMultipleRoots">
+                            <span class="mb-1 block text-sm text-slate-300">x0_4</span>
+                            <input
+                                v-model.number="form.x0_4"
+                                type="number"
+                                step="any"
+                                class="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-slate-100 focus:border-cyan-400 focus:outline-none"
                             />
                         </label>
 
@@ -306,7 +433,7 @@ const historySummary = (item) => {
 
                     <div v-if="hasResult" class="mt-5 rounded-lg border border-slate-800 bg-slate-950/70 p-4">
                         <h3 class="text-sm font-medium text-slate-200">Resultado</h3>
-                        <div class="mt-2 grid gap-2 text-sm text-slate-300 sm:grid-cols-2">
+                        <div v-if="!isMultipleRootsResult" class="mt-2 grid gap-2 text-sm text-slate-300 sm:grid-cols-2">
                             <p><span class="text-slate-400">Metodo:</span> {{ result.method }}</p>
                             <p><span class="text-slate-400">Exito:</span> {{ result.success ? 'Si' : 'No' }}</p>
                             <p><span class="text-slate-400">Raiz:</span> {{ result.root ?? 'N/A' }}</p>
@@ -314,9 +441,17 @@ const historySummary = (item) => {
                             <p><span class="text-slate-400">Tolerancia:</span> {{ result.tolerance }}</p>
                             <p class="sm:col-span-2"><span class="text-slate-400">Mensaje:</span> {{ result.message }}</p>
                         </div>
+
+                        <div v-else class="mt-2 grid gap-2 text-sm text-slate-300 sm:grid-cols-2">
+                            <p><span class="text-slate-400">Metodo:</span> {{ result.method }}</p>
+                            <p><span class="text-slate-400">Exito global:</span> {{ result.success ? 'Si' : 'No' }}</p>
+                            <p><span class="text-slate-400">Tolerancia:</span> {{ result.tolerance }}</p>
+                            <p><span class="text-slate-400">Tablas generadas:</span> {{ multipleResults.length }}</p>
+                            <p v-if="result.message" class="sm:col-span-2"><span class="text-slate-400">Mensaje:</span> {{ result.message }}</p>
+                        </div>
                     </div>
 
-                    <div v-if="resultSteps.length" class="mt-6 overflow-x-auto rounded-lg border border-slate-800">
+                    <div v-if="!isMultipleRootsResult && resultSteps.length" class="mt-6 overflow-x-auto rounded-lg border border-slate-800">
                         <table class="min-w-full text-left text-xs sm:text-sm">
                             <thead class="bg-slate-900 text-slate-300">
                                 <tr>
@@ -337,6 +472,78 @@ const historySummary = (item) => {
                                 </tr>
                             </tbody>
                         </table>
+                    </div>
+
+                    <div v-if="isMultipleRootsResult && multipleResults.length" class="mt-6 space-y-5">
+                        <article v-for="(run, index) in multipleResults" :key="`mr-${index}`" class="rounded-lg border border-slate-800 bg-slate-950/50 p-4">
+                            <div class="mb-3 flex flex-wrap items-center justify-between gap-2 text-sm text-slate-300">
+                                <p>Inicial: {{ run.initial_value }}</p>
+                                <p>Exito: {{ run.success ? 'Si' : 'No' }}</p>
+                                <p>Raiz: {{ run.root ?? 'N/A' }}</p>
+                            </div>
+                            <p class="mb-3 text-xs text-slate-400">{{ run.message }}</p>
+
+                            <div class="overflow-x-auto rounded-lg border border-slate-800">
+                                <table class="min-w-full text-left text-xs sm:text-sm">
+                                    <thead class="bg-slate-900 text-slate-300">
+                                        <tr>
+                                            <th class="px-3 py-2">i</th>
+                                            <th class="px-3 py-2">xi</th>
+                                            <th class="px-3 py-2">f(xi)</th>
+                                            <th class="px-3 py-2">f'(xi)</th>
+                                            <th class="px-3 py-2">f''(xi)</th>
+                                            <th class="px-3 py-2">xr</th>
+                                            <th class="px-3 py-2">T</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody>
+                                        <tr v-for="row in run.iterations" :key="`mr-row-${index}-${row.iteration}`" class="border-t border-slate-800 text-slate-200">
+                                            <td class="px-3 py-2">{{ row.iteration }}</td>
+                                            <td class="px-3 py-2">{{ row.xi }}</td>
+                                            <td class="px-3 py-2">{{ row.f_xi }}</td>
+                                            <td class="px-3 py-2">{{ row.f_prime_xi }}</td>
+                                            <td class="px-3 py-2">{{ row.f_double_prime_xi }}</td>
+                                            <td class="px-3 py-2">{{ row.xr }}</td>
+                                            <td class="px-3 py-2">{{ row.t }}</td>
+                                        </tr>
+                                    </tbody>
+                                </table>
+                            </div>
+                        </article>
+                    </div>
+
+                    <div v-if="isMultipleRootsResult && multipleRootsChartPoints.length" class="mt-6 rounded-lg border border-slate-800 bg-slate-950/60 p-3">
+                        <h4 class="mb-2 text-sm font-medium text-slate-200">Grafica f(x)</h4>
+                        <svg viewBox="0 0 640 260" class="h-64 w-full">
+                            <rect x="0" y="0" width="640" height="260" fill="transparent" />
+                            <line
+                                :x1="chartPadding"
+                                :y1="chartHeight - chartPadding"
+                                :x2="chartWidth - chartPadding"
+                                :y2="chartHeight - chartPadding"
+                                stroke="#334155"
+                                stroke-width="1"
+                            />
+                            <line
+                                :x1="chartPadding"
+                                :y1="chartPadding"
+                                :x2="chartPadding"
+                                :y2="chartHeight - chartPadding"
+                                stroke="#334155"
+                                stroke-width="1"
+                            />
+                            <line
+                                v-if="zeroAxisY !== null"
+                                :x1="chartPadding"
+                                :y1="zeroAxisY"
+                                :x2="chartWidth - chartPadding"
+                                :y2="zeroAxisY"
+                                stroke="#64748b"
+                                stroke-dasharray="4 3"
+                                stroke-width="1"
+                            />
+                            <polyline :points="chartPolyline" fill="none" stroke="#22d3ee" stroke-width="2" />
+                        </svg>
                     </div>
                 </section>
 
