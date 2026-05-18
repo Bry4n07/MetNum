@@ -8,12 +8,60 @@ const methodOptions = [
     { value: 'false_position', label: 'Regla Falsa' },
     { value: 'newton', label: 'Newton' },
     { value: 'secant', label: 'Secante' },
-    { value: 'multiple_roots', label: 'Raices Multiples' },
     { value: 'muller', label: 'Muller' },
+    { value: 'multiple_roots', label: 'Raices Multiples' },
     { value: 'linear_interpolation', label: 'Interpolacion Lineal' },
     { value: 'lagrange_interpolation', label: 'Interpolacion Lagrange' },
     { value: 'equation_solver', label: 'Ecuaciones 3x3' },
 ];
+
+const methodMeta = {
+    bisection: {
+        title: 'Biseccion',
+        formula: 'xr = (a + b) / 2',
+        note: 'Requiere cambio de signo en [a, b].',
+    },
+    false_position: {
+        title: 'Regla Falsa',
+        formula: 'xr = (a*f(b) - b*f(a)) / (f(b) - f(a))',
+        note: 'Requiere cambio de signo en [a, b].',
+    },
+    newton: {
+        title: 'Newton',
+        formula: "xr = xi - (f(xi) / f'(xi))",
+        note: "Necesita f(x) y f'(x).",
+    },
+    secant: {
+        title: 'Secante',
+        formula: 'xr = xi - (f(xi)*(xi_1 - xi)) / (f(xi_1) - f(xi))',
+        note: 'No requiere derivada explicita.',
+    },
+    muller: {
+        title: 'Muller',
+        formula: 'x3 = x2 + (-2*c / denominador)',
+        note: 'Detiene si aparece raiz compleja o denominador cero.',
+    },
+    multiple_roots: {
+        title: 'Raices Multiples',
+        formula: "xr = xi - (f(xi)*f'(xi)) / ((f'(xi))^2 - f(xi)*f''(xi))",
+        note: 'Permite hasta 4 valores iniciales independientes.',
+    },
+    linear_interpolation: {
+        title: 'Interpolacion Lineal',
+        formula: 'y = ((x - x1)/(x2 - x1))*(y2 - y1) + y1',
+        note: 'Usa dos puntos para estimar y en x.',
+    },
+    lagrange_interpolation: {
+        title: 'Interpolacion de Lagrange',
+        formula: 'f(x) = ((x - x1)/(x0 - x1))*y0 + ((x - x0)/(x1 - x0))*y1',
+        note: 'Forma de 2 puntos con L0 y L1.',
+    },
+    equation_solver: {
+        title: 'Gauss-Seidel 3x3',
+        formula: 'x,y,z se actualizan en secuencia por iteracion.',
+        note: 'Detiene cuando Ex, Ey y Ez cumplen tolerancia.',
+    },
+};
 
 const form = ref({
     method: 'bisection',
@@ -63,16 +111,19 @@ const resultSteps = computed(() => result.value?.steps ?? result.value?.iteratio
 const usesInterval = computed(() => ['bisection', 'false_position'].includes(form.value.method));
 const usesNewton = computed(() => form.value.method === 'newton');
 const usesSecant = computed(() => form.value.method === 'secant');
-const usesMultipleRoots = computed(() => form.value.method === 'multiple_roots');
 const usesMuller = computed(() => form.value.method === 'muller');
+const usesMultipleRoots = computed(() => form.value.method === 'multiple_roots');
 const usesLinearInterpolation = computed(() => form.value.method === 'linear_interpolation');
 const usesLagrangeInterpolation = computed(() => form.value.method === 'lagrange_interpolation');
 const usesInterpolation = computed(() => usesLinearInterpolation.value || usesLagrangeInterpolation.value);
 const usesEquationSolver = computed(() => form.value.method === 'equation_solver');
+const usesFunctionField = computed(() => !usesInterpolation.value && !usesEquationSolver.value);
 const isMultipleRootsResult = computed(() => result.value?.method === 'multiple_roots');
 const isInterpolationResult = computed(() => ['linear_interpolation', 'lagrange_interpolation'].includes(result.value?.method));
 const isEquationSolverResult = computed(() => result.value?.method === 'equation_solver');
 const multipleResults = computed(() => result.value?.results ?? []);
+const selectedMethodMeta = computed(() => methodMeta[form.value.method] ?? methodMeta.bisection);
+
 const tableColumns = computed(() => {
     const map = {
         bisection: [
@@ -161,6 +212,7 @@ const tableColumns = computed(() => {
 
     return map[result.value?.method] ?? map.bisection;
 });
+
 const multipleRootsChartPoints = computed(() => (isMultipleRootsResult.value ? (result.value?.chart_points ?? []) : []));
 const chartWidth = 640;
 const chartHeight = 260;
@@ -196,15 +248,21 @@ const chartBounds = computed(() => {
 
     return { minX, maxX, minY, maxY };
 });
+
 const mapChartX = (x) => {
     const { minX, maxX } = chartBounds.value;
     return chartPadding + ((x - minX) / (maxX - minX)) * (chartWidth - (chartPadding * 2));
 };
+
 const mapChartY = (y) => {
     const { minY, maxY } = chartBounds.value;
     return chartHeight - chartPadding - ((y - minY) / (maxY - minY)) * (chartHeight - (chartPadding * 2));
 };
-const chartPolyline = computed(() => multipleRootsChartPoints.value.map((point) => `${mapChartX(point.x)},${mapChartY(point.y)}`).join(' '));
+
+const chartPolyline = computed(() => multipleRootsChartPoints.value
+    .map((point) => `${mapChartX(point.x)},${mapChartY(point.y)}`)
+    .join(' '));
+
 const zeroAxisY = computed(() => {
     const { minY, maxY } = chartBounds.value;
 
@@ -339,7 +397,7 @@ const calculate = async () => {
         });
     } catch (error) {
         result.value = null;
-        errorMessage.value = error?.response?.data?.message ?? 'No se pudo calcular la raiz.';
+        errorMessage.value = error?.response?.data?.message ?? 'No se pudo realizar el calculo.';
     } finally {
         loading.value = false;
     }
@@ -363,7 +421,9 @@ const historySummary = (item) => {
     }
 
     if (item.method === 'multiple_roots') {
-        return `x0=[${[item.x0_1, item.x0_2, item.x0_3, item.x0_4].filter((value) => value !== '' && value !== null && value !== undefined).join(', ')}]`;
+        return `x0=[${[item.x0_1, item.x0_2, item.x0_3, item.x0_4]
+            .filter((value) => value !== '' && value !== null && value !== undefined)
+            .join(', ')}]`;
     }
 
     if (item.method === 'linear_interpolation') {
@@ -385,454 +445,316 @@ const historySummary = (item) => {
 <template>
     <Head title="MetNum" />
 
-    <div class="min-h-screen bg-slate-950 text-slate-100">
-        <div
-            class="absolute inset-0 bg-[radial-gradient(circle_at_top,_rgba(56,189,248,0.18),_transparent_50%)]"
-        />
-
-        <div class="relative mx-auto w-full max-w-6xl px-4 py-10 sm:px-6 lg:px-8">
-            <div class="mb-8">
-                <h1 class="text-3xl font-semibold tracking-tight sm:text-4xl">
-                    MetNum
-                </h1>
-                <p class="mt-2 max-w-2xl text-sm text-slate-300 sm:text-base">
-                    Calculo numerico de raices, interpolaciones y ecuaciones con Biseccion, Regla Falsa, Newton, Secante, Muller, Raices Multiples, Interpolacion Lineal, Lagrange y Gauss-Seidel 3x3.
-                </p>
-            </div>
-
-            <div class="grid gap-6 lg:grid-cols-3">
-                <section class="rounded-xl border border-slate-800 bg-slate-900/80 p-5 shadow-xl lg:col-span-2">
-                    <h2 class="text-lg font-medium text-slate-100">Calculo</h2>
-
-                    <form class="mt-4 grid gap-4 sm:grid-cols-2" @submit.prevent="calculate">
-                        <label class="sm:col-span-2">
-                            <span class="mb-1 block text-sm text-slate-300">Metodo</span>
-                            <select
-                                v-model="form.method"
-                                class="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-slate-100 focus:border-cyan-400 focus:outline-none"
-                            >
-                                <option v-for="option in methodOptions" :key="option.value" :value="option.value">
-                                    {{ option.label }}
-                                </option>
-                            </select>
-                        </label>
-
-                        <label v-if="!usesInterpolation && !usesEquationSolver" class="sm:col-span-2">
-                            <span class="mb-1 block text-sm text-slate-300">Funcion f(x)</span>
-                            <input
-                                v-model="form.function"
-                                type="text"
-                                placeholder="x^3 - x - 2"
-                                class="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-slate-100 placeholder-slate-500 focus:border-cyan-400 focus:outline-none"
-                                required
-                            />
-                        </label>
-
-                        <label v-if="usesInterpolation" class="sm:col-span-2">
-                            <span class="mb-1 block text-sm text-slate-300">x</span>
-                            <input
-                                v-model.number="form.x"
-                                type="number"
-                                step="any"
-                                class="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-slate-100 focus:border-cyan-400 focus:outline-none"
-                                :required="usesInterpolation"
-                            />
-                        </label>
-
-                        <template v-if="usesEquationSolver">
-                            <label>
-                                <span class="mb-1 block text-sm text-slate-300">a11</span>
-                                <input v-model.number="form.a11" type="number" step="any" class="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-slate-100 focus:border-cyan-400 focus:outline-none" :required="usesEquationSolver" />
-                            </label>
-                            <label>
-                                <span class="mb-1 block text-sm text-slate-300">a12</span>
-                                <input v-model.number="form.a12" type="number" step="any" class="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-slate-100 focus:border-cyan-400 focus:outline-none" :required="usesEquationSolver" />
-                            </label>
-                            <label>
-                                <span class="mb-1 block text-sm text-slate-300">a13</span>
-                                <input v-model.number="form.a13" type="number" step="any" class="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-slate-100 focus:border-cyan-400 focus:outline-none" :required="usesEquationSolver" />
-                            </label>
-                            <label>
-                                <span class="mb-1 block text-sm text-slate-300">b1</span>
-                                <input v-model.number="form.b1" type="number" step="any" class="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-slate-100 focus:border-cyan-400 focus:outline-none" :required="usesEquationSolver" />
-                            </label>
-
-                            <label>
-                                <span class="mb-1 block text-sm text-slate-300">a21</span>
-                                <input v-model.number="form.a21" type="number" step="any" class="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-slate-100 focus:border-cyan-400 focus:outline-none" :required="usesEquationSolver" />
-                            </label>
-                            <label>
-                                <span class="mb-1 block text-sm text-slate-300">a22</span>
-                                <input v-model.number="form.a22" type="number" step="any" class="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-slate-100 focus:border-cyan-400 focus:outline-none" :required="usesEquationSolver" />
-                            </label>
-                            <label>
-                                <span class="mb-1 block text-sm text-slate-300">a23</span>
-                                <input v-model.number="form.a23" type="number" step="any" class="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-slate-100 focus:border-cyan-400 focus:outline-none" :required="usesEquationSolver" />
-                            </label>
-                            <label>
-                                <span class="mb-1 block text-sm text-slate-300">b2</span>
-                                <input v-model.number="form.b2" type="number" step="any" class="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-slate-100 focus:border-cyan-400 focus:outline-none" :required="usesEquationSolver" />
-                            </label>
-
-                            <label>
-                                <span class="mb-1 block text-sm text-slate-300">a31</span>
-                                <input v-model.number="form.a31" type="number" step="any" class="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-slate-100 focus:border-cyan-400 focus:outline-none" :required="usesEquationSolver" />
-                            </label>
-                            <label>
-                                <span class="mb-1 block text-sm text-slate-300">a32</span>
-                                <input v-model.number="form.a32" type="number" step="any" class="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-slate-100 focus:border-cyan-400 focus:outline-none" :required="usesEquationSolver" />
-                            </label>
-                            <label>
-                                <span class="mb-1 block text-sm text-slate-300">a33</span>
-                                <input v-model.number="form.a33" type="number" step="any" class="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-slate-100 focus:border-cyan-400 focus:outline-none" :required="usesEquationSolver" />
-                            </label>
-                            <label>
-                                <span class="mb-1 block text-sm text-slate-300">b3</span>
-                                <input v-model.number="form.b3" type="number" step="any" class="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-slate-100 focus:border-cyan-400 focus:outline-none" :required="usesEquationSolver" />
-                            </label>
-
-                            <label>
-                                <span class="mb-1 block text-sm text-slate-300">x0 (opcional)</span>
-                                <input v-model.number="form.x0" type="number" step="any" class="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-slate-100 focus:border-cyan-400 focus:outline-none" />
-                            </label>
-                            <label>
-                                <span class="mb-1 block text-sm text-slate-300">y0 (opcional)</span>
-                                <input v-model.number="form.y0" type="number" step="any" class="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-slate-100 focus:border-cyan-400 focus:outline-none" />
-                            </label>
-                            <label>
-                                <span class="mb-1 block text-sm text-slate-300">z0 (opcional)</span>
-                                <input v-model.number="form.z0" type="number" step="any" class="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-slate-100 focus:border-cyan-400 focus:outline-none" />
-                            </label>
-                        </template>
-
-                        <label v-if="usesInterval">
-                            <span class="mb-1 block text-sm text-slate-300">a</span>
-                            <input
-                                v-model.number="form.a"
-                                type="number"
-                                step="any"
-                                class="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-slate-100 focus:border-cyan-400 focus:outline-none"
-                                :required="usesInterval"
-                            />
-                        </label>
-
-                        <label v-if="usesInterval">
-                            <span class="mb-1 block text-sm text-slate-300">b</span>
-                            <input
-                                v-model.number="form.b"
-                                type="number"
-                                step="any"
-                                class="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-slate-100 focus:border-cyan-400 focus:outline-none"
-                                :required="usesInterval"
-                            />
-                        </label>
-
-                        <label v-if="usesNewton || usesSecant">
-                            <span class="mb-1 block text-sm text-slate-300">xi</span>
-                            <input
-                                v-model.number="form.xi"
-                                type="number"
-                                step="any"
-                                class="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-slate-100 focus:border-cyan-400 focus:outline-none"
-                                :required="usesNewton || usesSecant"
-                            />
-                        </label>
-
-                        <label v-if="usesSecant">
-                            <span class="mb-1 block text-sm text-slate-300">xi_1</span>
-                            <input
-                                v-model.number="form.xi_1"
-                                type="number"
-                                step="any"
-                                class="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-slate-100 focus:border-cyan-400 focus:outline-none"
-                                :required="usesSecant"
-                            />
-                        </label>
-
-                        <label v-if="usesMuller">
-                            <span class="mb-1 block text-sm text-slate-300">x0</span>
-                            <input
-                                v-model.number="form.x0"
-                                type="number"
-                                step="any"
-                                class="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-slate-100 focus:border-cyan-400 focus:outline-none"
-                                :required="usesMuller"
-                            />
-                        </label>
-
-                        <label v-if="usesMuller">
-                            <span class="mb-1 block text-sm text-slate-300">x1</span>
-                            <input
-                                v-model.number="form.x1"
-                                type="number"
-                                step="any"
-                                class="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-slate-100 focus:border-cyan-400 focus:outline-none"
-                                :required="usesMuller"
-                            />
-                        </label>
-
-                        <label v-if="usesMuller">
-                            <span class="mb-1 block text-sm text-slate-300">x2</span>
-                            <input
-                                v-model.number="form.x2"
-                                type="number"
-                                step="any"
-                                class="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-slate-100 focus:border-cyan-400 focus:outline-none"
-                                :required="usesMuller"
-                            />
-                        </label>
-
-                        <label v-if="usesLinearInterpolation || usesLagrangeInterpolation">
-                            <span class="mb-1 block text-sm text-slate-300">x1</span>
-                            <input
-                                v-model.number="form.x1"
-                                type="number"
-                                step="any"
-                                class="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-slate-100 focus:border-cyan-400 focus:outline-none"
-                                :required="usesLinearInterpolation || usesLagrangeInterpolation"
-                            />
-                        </label>
-
-                        <label v-if="usesLinearInterpolation">
-                            <span class="mb-1 block text-sm text-slate-300">y1</span>
-                            <input
-                                v-model.number="form.y1"
-                                type="number"
-                                step="any"
-                                class="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-slate-100 focus:border-cyan-400 focus:outline-none"
-                                :required="usesLinearInterpolation"
-                            />
-                        </label>
-
-                        <label v-if="usesLinearInterpolation">
-                            <span class="mb-1 block text-sm text-slate-300">x2</span>
-                            <input
-                                v-model.number="form.x2"
-                                type="number"
-                                step="any"
-                                class="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-slate-100 focus:border-cyan-400 focus:outline-none"
-                                :required="usesLinearInterpolation"
-                            />
-                        </label>
-
-                        <label v-if="usesLinearInterpolation">
-                            <span class="mb-1 block text-sm text-slate-300">y2</span>
-                            <input
-                                v-model.number="form.y2"
-                                type="number"
-                                step="any"
-                                class="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-slate-100 focus:border-cyan-400 focus:outline-none"
-                                :required="usesLinearInterpolation"
-                            />
-                        </label>
-
-                        <label v-if="usesLagrangeInterpolation">
-                            <span class="mb-1 block text-sm text-slate-300">x0</span>
-                            <input
-                                v-model.number="form.x0"
-                                type="number"
-                                step="any"
-                                class="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-slate-100 focus:border-cyan-400 focus:outline-none"
-                                :required="usesLagrangeInterpolation"
-                            />
-                        </label>
-
-                        <label v-if="usesLagrangeInterpolation">
-                            <span class="mb-1 block text-sm text-slate-300">y0</span>
-                            <input
-                                v-model.number="form.y0"
-                                type="number"
-                                step="any"
-                                class="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-slate-100 focus:border-cyan-400 focus:outline-none"
-                                :required="usesLagrangeInterpolation"
-                            />
-                        </label>
-
-                        <label v-if="usesLagrangeInterpolation">
-                            <span class="mb-1 block text-sm text-slate-300">y1</span>
-                            <input
-                                v-model.number="form.y1"
-                                type="number"
-                                step="any"
-                                class="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-slate-100 focus:border-cyan-400 focus:outline-none"
-                                :required="usesLagrangeInterpolation"
-                            />
-                        </label>
-
-                        <label v-if="usesNewton || usesMultipleRoots" class="sm:col-span-2">
-                            <span class="mb-1 block text-sm text-slate-300">Funcion derivada f'(x)</span>
-                            <input
-                                v-model="form.f_prime"
-                                type="text"
-                                placeholder="3*x^2 - 2"
-                                class="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-slate-100 placeholder-slate-500 focus:border-cyan-400 focus:outline-none"
-                                :required="usesNewton || usesMultipleRoots"
-                            />
-                        </label>
-
-                        <label v-if="usesMultipleRoots" class="sm:col-span-2">
-                            <span class="mb-1 block text-sm text-slate-300">Funcion segunda derivada f''(x)</span>
-                            <input
-                                v-model="form.f_double_prime"
-                                type="text"
-                                placeholder="6*x"
-                                class="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-slate-100 placeholder-slate-500 focus:border-cyan-400 focus:outline-none"
-                                :required="usesMultipleRoots"
-                            />
-                        </label>
-
-                        <label v-if="usesMultipleRoots">
-                            <span class="mb-1 block text-sm text-slate-300">x0_1</span>
-                            <input
-                                v-model.number="form.x0_1"
-                                type="number"
-                                step="any"
-                                class="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-slate-100 focus:border-cyan-400 focus:outline-none"
-                            />
-                        </label>
-
-                        <label v-if="usesMultipleRoots">
-                            <span class="mb-1 block text-sm text-slate-300">x0_2</span>
-                            <input
-                                v-model.number="form.x0_2"
-                                type="number"
-                                step="any"
-                                class="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-slate-100 focus:border-cyan-400 focus:outline-none"
-                            />
-                        </label>
-
-                        <label v-if="usesMultipleRoots">
-                            <span class="mb-1 block text-sm text-slate-300">x0_3</span>
-                            <input
-                                v-model.number="form.x0_3"
-                                type="number"
-                                step="any"
-                                class="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-slate-100 focus:border-cyan-400 focus:outline-none"
-                            />
-                        </label>
-
-                        <label v-if="usesMultipleRoots">
-                            <span class="mb-1 block text-sm text-slate-300">x0_4</span>
-                            <input
-                                v-model.number="form.x0_4"
-                                type="number"
-                                step="any"
-                                class="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-slate-100 focus:border-cyan-400 focus:outline-none"
-                            />
-                        </label>
-
-                        <label>
-                            <span class="mb-1 block text-sm text-slate-300">Tolerancia</span>
-                            <input
-                                v-model.number="form.tolerance"
-                                type="number"
-                                step="0.000001"
-                                min="0.000001"
-                                class="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-slate-100 focus:border-cyan-400 focus:outline-none"
-                            />
-                        </label>
-
-                        <label>
-                            <span class="mb-1 block text-sm text-slate-300">Max iteraciones</span>
-                            <input
-                                v-model.number="form.max_iterations"
-                                type="number"
-                                min="1"
-                                max="1000"
-                                class="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-slate-100 focus:border-cyan-400 focus:outline-none"
-                            />
-                        </label>
-
-                        <div class="sm:col-span-2">
-                            <button
-                                type="submit"
-                                :disabled="loading"
-                                class="inline-flex w-full items-center justify-center rounded-lg bg-cyan-500 px-4 py-2.5 text-sm font-medium text-slate-950 transition hover:bg-cyan-400 disabled:cursor-not-allowed disabled:opacity-60 sm:w-auto"
-                            >
-                                {{ loading ? 'Calculando...' : 'Calcular' }}
-                            </button>
-                        </div>
-                    </form>
-
-                    <p v-if="errorMessage" class="mt-4 rounded-lg border border-red-500/30 bg-red-500/10 px-3 py-2 text-sm text-red-200">
-                        {{ errorMessage }}
-                    </p>
-
-                    <div v-if="hasResult" class="mt-5 rounded-lg border border-slate-800 bg-slate-950/70 p-4">
-                        <h3 class="text-sm font-medium text-slate-200">Resultado</h3>
-                        <div v-if="!isMultipleRootsResult && !isInterpolationResult && !isEquationSolverResult" class="mt-2 grid gap-2 text-sm text-slate-300 sm:grid-cols-2">
-                            <p><span class="text-slate-400">Metodo:</span> {{ result.method }}</p>
-                            <p><span class="text-slate-400">Exito:</span> {{ result.success ? 'Si' : 'No' }}</p>
-                            <p><span class="text-slate-400">Raiz:</span> {{ result.root ?? 'N/A' }}</p>
-                            <p><span class="text-slate-400">Iteraciones:</span> {{ result.iterations }}</p>
-                            <p><span class="text-slate-400">Tolerancia:</span> {{ result.tolerance }}</p>
-                            <p class="sm:col-span-2"><span class="text-slate-400">Mensaje:</span> {{ result.message }}</p>
-                        </div>
-
-                        <div v-else-if="isInterpolationResult" class="mt-2 grid gap-2 text-sm text-slate-300 sm:grid-cols-2">
-                            <p><span class="text-slate-400">Metodo:</span> {{ result.method }}</p>
-                            <p><span class="text-slate-400">Exito:</span> {{ result.success ? 'Si' : 'No' }}</p>
-                            <p><span class="text-slate-400">x:</span> {{ result.x }}</p>
-                            <p><span class="text-slate-400">y:</span> {{ result.y ?? 'N/A' }}</p>
-                            <p><span class="text-slate-400">Filas:</span> {{ resultSteps.length }}</p>
-                            <p class="sm:col-span-2"><span class="text-slate-400">Mensaje:</span> {{ result.message }}</p>
-                        </div>
-
-                        <div v-else-if="isEquationSolverResult" class="mt-2 grid gap-2 text-sm text-slate-300 sm:grid-cols-2">
-                            <p><span class="text-slate-400">Metodo:</span> {{ result.method }}</p>
-                            <p><span class="text-slate-400">Exito:</span> {{ result.success ? 'Si' : 'No' }}</p>
-                            <p><span class="text-slate-400">x:</span> {{ result.solution?.x ?? 'N/A' }}</p>
-                            <p><span class="text-slate-400">y:</span> {{ result.solution?.y ?? 'N/A' }}</p>
-                            <p><span class="text-slate-400">z:</span> {{ result.solution?.z ?? 'N/A' }}</p>
-                            <p><span class="text-slate-400">Tolerancia:</span> {{ result.tolerance }}</p>
-                            <p><span class="text-slate-400">Iteraciones:</span> {{ resultSteps.length }}</p>
-                            <p class="sm:col-span-2"><span class="text-slate-400">Mensaje:</span> {{ result.message }}</p>
-                        </div>
-
-                        <div v-else class="mt-2 grid gap-2 text-sm text-slate-300 sm:grid-cols-2">
-                            <p><span class="text-slate-400">Metodo:</span> {{ result.method }}</p>
-                            <p><span class="text-slate-400">Exito global:</span> {{ result.success ? 'Si' : 'No' }}</p>
-                            <p><span class="text-slate-400">Tolerancia:</span> {{ result.tolerance }}</p>
-                            <p><span class="text-slate-400">Tablas generadas:</span> {{ multipleResults.length }}</p>
-                            <p v-if="result.message" class="sm:col-span-2"><span class="text-slate-400">Mensaje:</span> {{ result.message }}</p>
-                        </div>
+    <div class="min-h-screen bg-[#F7F9F8] text-[#1F2A2A]">
+        <div class="mx-auto w-full max-w-7xl px-4 py-6 sm:px-6 lg:px-8">
+            <section class="rounded-xl border border-[#E3E8E7] bg-[#FFFFFF] p-5 shadow-sm sm:p-6">
+                <div class="flex flex-col gap-4">
+                    <div class="flex flex-col gap-2">
+                        <h1 class="text-3xl font-semibold leading-tight text-[#1F2A2A] sm:text-4xl">MetNum</h1>
+                        <p class="max-w-3xl text-sm text-[#5F6B6B] sm:text-base">
+                            Laboratorio numerico para raices, interpolacion y sistemas lineales. El flujo conserva historial temporal y muestra iteraciones para analisis academico.
+                        </p>
                     </div>
 
-                    <div v-if="!isMultipleRootsResult && resultSteps.length" class="mt-6 overflow-x-auto rounded-lg border border-slate-800">
-                        <table class="min-w-full text-left text-xs sm:text-sm">
-                            <thead class="bg-slate-900 text-slate-300">
-                                <tr>
-                                    <th v-for="column in tableColumns" :key="`head-${column.key}`" class="px-3 py-2">
-                                        {{ column.label }}
-                                    </th>
-                                </tr>
-                            </thead>
-                            <tbody>
-                                <tr
-                                    v-for="row in resultSteps"
-                                    :key="row.iteration"
-                                    class="border-t border-slate-800 text-slate-200"
+                    <div class="flex flex-wrap gap-2">
+                        <span
+                            v-for="option in methodOptions"
+                            :key="`badge-${option.value}`"
+                            class="rounded-full border border-[#E3E8E7] bg-[#F7F9F8] px-3 py-1 text-xs font-medium text-[#2F6F6D]"
+                        >
+                            {{ option.label }}
+                        </span>
+                    </div>
+                </div>
+            </section>
+
+            <div class="mt-6 grid gap-6 xl:grid-cols-12">
+                <section class="xl:col-span-8">
+                    <article class="rounded-xl border border-[#E3E8E7] bg-[#FFFFFF] p-5 shadow-sm sm:p-6">
+                        <div class="mb-4 flex items-center justify-between gap-3">
+                            <h2 class="text-lg font-semibold text-[#1F2A2A]">Calculo</h2>
+                            <span class="rounded-full bg-[#4E908D]/10 px-3 py-1 text-xs font-semibold text-[#2F6F6D]">
+                                Tolerancia por defecto: 0.001
+                            </span>
+                        </div>
+
+                        <form class="grid gap-4 sm:grid-cols-2" @submit.prevent="calculate">
+                            <label class="sm:col-span-2">
+                                <span class="mb-1 block text-sm font-medium text-[#5F6B6B]">Metodo</span>
+                                <select
+                                    v-model="form.method"
+                                    class="w-full rounded-lg border border-[#E3E8E7] bg-[#FFFFFF] px-3 py-2 text-sm text-[#1F2A2A] outline-none ring-0 transition focus:border-[#4E908D] focus:ring-2 focus:ring-[#4E908D]/20"
                                 >
-                                    <td v-for="column in tableColumns" :key="`row-${row.iteration}-${column.key}`" class="px-3 py-2">
-                                        {{ row[column.key] ?? '-' }}
-                                    </td>
-                                </tr>
-                            </tbody>
-                        </table>
-                    </div>
+                                    <option v-for="option in methodOptions" :key="option.value" :value="option.value">
+                                        {{ option.label }}
+                                    </option>
+                                </select>
+                            </label>
 
-                    <div v-if="isMultipleRootsResult && multipleResults.length" class="mt-6 space-y-5">
-                        <article v-for="(run, index) in multipleResults" :key="`mr-${index}`" class="rounded-lg border border-slate-800 bg-slate-950/50 p-4">
-                            <div class="mb-3 flex flex-wrap items-center justify-between gap-2 text-sm text-slate-300">
-                                <p>Inicial: {{ run.initial_value }}</p>
-                                <p>Exito: {{ run.success ? 'Si' : 'No' }}</p>
-                                <p>Raiz: {{ run.root ?? 'N/A' }}</p>
+                            <label v-if="usesFunctionField" class="sm:col-span-2">
+                                <span class="mb-1 block text-sm font-medium text-[#5F6B6B]">Funcion f(x)</span>
+                                <input
+                                    v-model="form.function"
+                                    type="text"
+                                    placeholder="x^3 - x - 2"
+                                    class="w-full rounded-lg border border-[#E3E8E7] bg-[#FFFFFF] px-3 py-2 text-sm text-[#1F2A2A] outline-none transition focus:border-[#4E908D] focus:ring-2 focus:ring-[#4E908D]/20"
+                                    :required="usesFunctionField"
+                                />
+                            </label>
+
+                            <label v-if="usesInterpolation" class="sm:col-span-2">
+                                <span class="mb-1 block text-sm font-medium text-[#5F6B6B]">x</span>
+                                <input
+                                    v-model.number="form.x"
+                                    type="number"
+                                    step="any"
+                                    class="w-full rounded-lg border border-[#E3E8E7] bg-[#FFFFFF] px-3 py-2 text-sm text-[#1F2A2A] outline-none transition focus:border-[#4E908D] focus:ring-2 focus:ring-[#4E908D]/20"
+                                    :required="usesInterpolation"
+                                />
+                            </label>
+
+                            <template v-if="usesEquationSolver">
+                                <label v-for="field in ['a11', 'a12', 'a13', 'b1', 'a21', 'a22', 'a23', 'b2', 'a31', 'a32', 'a33', 'b3']" :key="field">
+                                    <span class="mb-1 block text-sm font-medium text-[#5F6B6B]">{{ field }}</span>
+                                    <input
+                                        v-model.number="form[field]"
+                                        type="number"
+                                        step="any"
+                                        class="w-full rounded-lg border border-[#E3E8E7] bg-[#FFFFFF] px-3 py-2 text-sm text-[#1F2A2A] outline-none transition focus:border-[#4E908D] focus:ring-2 focus:ring-[#4E908D]/20"
+                                        :required="usesEquationSolver"
+                                    />
+                                </label>
+
+                                <label>
+                                    <span class="mb-1 block text-sm font-medium text-[#5F6B6B]">x0 (opcional)</span>
+                                    <input v-model.number="form.x0" type="number" step="any" class="w-full rounded-lg border border-[#E3E8E7] bg-[#FFFFFF] px-3 py-2 text-sm text-[#1F2A2A] outline-none transition focus:border-[#4E908D] focus:ring-2 focus:ring-[#4E908D]/20" />
+                                </label>
+                                <label>
+                                    <span class="mb-1 block text-sm font-medium text-[#5F6B6B]">y0 (opcional)</span>
+                                    <input v-model.number="form.y0" type="number" step="any" class="w-full rounded-lg border border-[#E3E8E7] bg-[#FFFFFF] px-3 py-2 text-sm text-[#1F2A2A] outline-none transition focus:border-[#4E908D] focus:ring-2 focus:ring-[#4E908D]/20" />
+                                </label>
+                                <label>
+                                    <span class="mb-1 block text-sm font-medium text-[#5F6B6B]">z0 (opcional)</span>
+                                    <input v-model.number="form.z0" type="number" step="any" class="w-full rounded-lg border border-[#E3E8E7] bg-[#FFFFFF] px-3 py-2 text-sm text-[#1F2A2A] outline-none transition focus:border-[#4E908D] focus:ring-2 focus:ring-[#4E908D]/20" />
+                                </label>
+                            </template>
+
+                            <label v-if="usesInterval">
+                                <span class="mb-1 block text-sm font-medium text-[#5F6B6B]">a</span>
+                                <input v-model.number="form.a" type="number" step="any" class="w-full rounded-lg border border-[#E3E8E7] bg-[#FFFFFF] px-3 py-2 text-sm text-[#1F2A2A] outline-none transition focus:border-[#4E908D] focus:ring-2 focus:ring-[#4E908D]/20" :required="usesInterval" />
+                            </label>
+
+                            <label v-if="usesInterval">
+                                <span class="mb-1 block text-sm font-medium text-[#5F6B6B]">b</span>
+                                <input v-model.number="form.b" type="number" step="any" class="w-full rounded-lg border border-[#E3E8E7] bg-[#FFFFFF] px-3 py-2 text-sm text-[#1F2A2A] outline-none transition focus:border-[#4E908D] focus:ring-2 focus:ring-[#4E908D]/20" :required="usesInterval" />
+                            </label>
+
+                            <label v-if="usesNewton || usesSecant">
+                                <span class="mb-1 block text-sm font-medium text-[#5F6B6B]">xi</span>
+                                <input v-model.number="form.xi" type="number" step="any" class="w-full rounded-lg border border-[#E3E8E7] bg-[#FFFFFF] px-3 py-2 text-sm text-[#1F2A2A] outline-none transition focus:border-[#4E908D] focus:ring-2 focus:ring-[#4E908D]/20" :required="usesNewton || usesSecant" />
+                            </label>
+
+                            <label v-if="usesSecant">
+                                <span class="mb-1 block text-sm font-medium text-[#5F6B6B]">xi_1</span>
+                                <input v-model.number="form.xi_1" type="number" step="any" class="w-full rounded-lg border border-[#E3E8E7] bg-[#FFFFFF] px-3 py-2 text-sm text-[#1F2A2A] outline-none transition focus:border-[#4E908D] focus:ring-2 focus:ring-[#4E908D]/20" :required="usesSecant" />
+                            </label>
+
+                            <label v-if="usesMuller">
+                                <span class="mb-1 block text-sm font-medium text-[#5F6B6B]">x0</span>
+                                <input v-model.number="form.x0" type="number" step="any" class="w-full rounded-lg border border-[#E3E8E7] bg-[#FFFFFF] px-3 py-2 text-sm text-[#1F2A2A] outline-none transition focus:border-[#4E908D] focus:ring-2 focus:ring-[#4E908D]/20" :required="usesMuller" />
+                            </label>
+
+                            <label v-if="usesMuller || usesLinearInterpolation || usesLagrangeInterpolation">
+                                <span class="mb-1 block text-sm font-medium text-[#5F6B6B]">x1</span>
+                                <input v-model.number="form.x1" type="number" step="any" class="w-full rounded-lg border border-[#E3E8E7] bg-[#FFFFFF] px-3 py-2 text-sm text-[#1F2A2A] outline-none transition focus:border-[#4E908D] focus:ring-2 focus:ring-[#4E908D]/20" :required="usesMuller || usesLinearInterpolation || usesLagrangeInterpolation" />
+                            </label>
+
+                            <label v-if="usesMuller || usesLinearInterpolation">
+                                <span class="mb-1 block text-sm font-medium text-[#5F6B6B]">x2</span>
+                                <input v-model.number="form.x2" type="number" step="any" class="w-full rounded-lg border border-[#E3E8E7] bg-[#FFFFFF] px-3 py-2 text-sm text-[#1F2A2A] outline-none transition focus:border-[#4E908D] focus:ring-2 focus:ring-[#4E908D]/20" :required="usesMuller || usesLinearInterpolation" />
+                            </label>
+
+                            <label v-if="usesLinearInterpolation || usesLagrangeInterpolation">
+                                <span class="mb-1 block text-sm font-medium text-[#5F6B6B]">y1</span>
+                                <input v-model.number="form.y1" type="number" step="any" class="w-full rounded-lg border border-[#E3E8E7] bg-[#FFFFFF] px-3 py-2 text-sm text-[#1F2A2A] outline-none transition focus:border-[#4E908D] focus:ring-2 focus:ring-[#4E908D]/20" :required="usesLinearInterpolation || usesLagrangeInterpolation" />
+                            </label>
+
+                            <label v-if="usesLinearInterpolation">
+                                <span class="mb-1 block text-sm font-medium text-[#5F6B6B]">y2</span>
+                                <input v-model.number="form.y2" type="number" step="any" class="w-full rounded-lg border border-[#E3E8E7] bg-[#FFFFFF] px-3 py-2 text-sm text-[#1F2A2A] outline-none transition focus:border-[#4E908D] focus:ring-2 focus:ring-[#4E908D]/20" :required="usesLinearInterpolation" />
+                            </label>
+
+                            <label v-if="usesLagrangeInterpolation">
+                                <span class="mb-1 block text-sm font-medium text-[#5F6B6B]">x0</span>
+                                <input v-model.number="form.x0" type="number" step="any" class="w-full rounded-lg border border-[#E3E8E7] bg-[#FFFFFF] px-3 py-2 text-sm text-[#1F2A2A] outline-none transition focus:border-[#4E908D] focus:ring-2 focus:ring-[#4E908D]/20" :required="usesLagrangeInterpolation" />
+                            </label>
+
+                            <label v-if="usesLagrangeInterpolation">
+                                <span class="mb-1 block text-sm font-medium text-[#5F6B6B]">y0</span>
+                                <input v-model.number="form.y0" type="number" step="any" class="w-full rounded-lg border border-[#E3E8E7] bg-[#FFFFFF] px-3 py-2 text-sm text-[#1F2A2A] outline-none transition focus:border-[#4E908D] focus:ring-2 focus:ring-[#4E908D]/20" :required="usesLagrangeInterpolation" />
+                            </label>
+
+                            <label v-if="usesNewton || usesMultipleRoots" class="sm:col-span-2">
+                                <span class="mb-1 block text-sm font-medium text-[#5F6B6B]">Funcion derivada f'(x)</span>
+                                <input v-model="form.f_prime" type="text" placeholder="3*x^2 - 2" class="w-full rounded-lg border border-[#E3E8E7] bg-[#FFFFFF] px-3 py-2 text-sm text-[#1F2A2A] outline-none transition focus:border-[#4E908D] focus:ring-2 focus:ring-[#4E908D]/20" :required="usesNewton || usesMultipleRoots" />
+                            </label>
+
+                            <label v-if="usesMultipleRoots" class="sm:col-span-2">
+                                <span class="mb-1 block text-sm font-medium text-[#5F6B6B]">Funcion segunda derivada f''(x)</span>
+                                <input v-model="form.f_double_prime" type="text" placeholder="6*x" class="w-full rounded-lg border border-[#E3E8E7] bg-[#FFFFFF] px-3 py-2 text-sm text-[#1F2A2A] outline-none transition focus:border-[#4E908D] focus:ring-2 focus:ring-[#4E908D]/20" :required="usesMultipleRoots" />
+                            </label>
+
+                            <label v-if="usesMultipleRoots">
+                                <span class="mb-1 block text-sm font-medium text-[#5F6B6B]">x0_1</span>
+                                <input v-model.number="form.x0_1" type="number" step="any" class="w-full rounded-lg border border-[#E3E8E7] bg-[#FFFFFF] px-3 py-2 text-sm text-[#1F2A2A] outline-none transition focus:border-[#4E908D] focus:ring-2 focus:ring-[#4E908D]/20" />
+                            </label>
+
+                            <label v-if="usesMultipleRoots">
+                                <span class="mb-1 block text-sm font-medium text-[#5F6B6B]">x0_2</span>
+                                <input v-model.number="form.x0_2" type="number" step="any" class="w-full rounded-lg border border-[#E3E8E7] bg-[#FFFFFF] px-3 py-2 text-sm text-[#1F2A2A] outline-none transition focus:border-[#4E908D] focus:ring-2 focus:ring-[#4E908D]/20" />
+                            </label>
+
+                            <label v-if="usesMultipleRoots">
+                                <span class="mb-1 block text-sm font-medium text-[#5F6B6B]">x0_3</span>
+                                <input v-model.number="form.x0_3" type="number" step="any" class="w-full rounded-lg border border-[#E3E8E7] bg-[#FFFFFF] px-3 py-2 text-sm text-[#1F2A2A] outline-none transition focus:border-[#4E908D] focus:ring-2 focus:ring-[#4E908D]/20" />
+                            </label>
+
+                            <label v-if="usesMultipleRoots">
+                                <span class="mb-1 block text-sm font-medium text-[#5F6B6B]">x0_4</span>
+                                <input v-model.number="form.x0_4" type="number" step="any" class="w-full rounded-lg border border-[#E3E8E7] bg-[#FFFFFF] px-3 py-2 text-sm text-[#1F2A2A] outline-none transition focus:border-[#4E908D] focus:ring-2 focus:ring-[#4E908D]/20" />
+                            </label>
+
+                            <label>
+                                <span class="mb-1 block text-sm font-medium text-[#5F6B6B]">Tolerancia</span>
+                                <input
+                                    v-model.number="form.tolerance"
+                                    type="number"
+                                    step="0.000001"
+                                    min="0.000001"
+                                    class="w-full rounded-lg border border-[#E3E8E7] bg-[#FFFFFF] px-3 py-2 text-sm text-[#1F2A2A] outline-none transition focus:border-[#4E908D] focus:ring-2 focus:ring-[#4E908D]/20"
+                                />
+                            </label>
+
+                            <label>
+                                <span class="mb-1 block text-sm font-medium text-[#5F6B6B]">Max iteraciones</span>
+                                <input
+                                    v-model.number="form.max_iterations"
+                                    type="number"
+                                    min="1"
+                                    max="1000"
+                                    class="w-full rounded-lg border border-[#E3E8E7] bg-[#FFFFFF] px-3 py-2 text-sm text-[#1F2A2A] outline-none transition focus:border-[#4E908D] focus:ring-2 focus:ring-[#4E908D]/20"
+                                />
+                            </label>
+
+                            <div class="sm:col-span-2">
+                                <button
+                                    type="submit"
+                                    :disabled="loading"
+                                    class="inline-flex w-full items-center justify-center rounded-lg bg-[#2F6F6D] px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-[#4E908D] disabled:cursor-not-allowed disabled:opacity-60 sm:w-auto"
+                                >
+                                    {{ loading ? 'Calculando...' : 'Calcular' }}
+                                </button>
                             </div>
-                            <p class="mb-3 text-xs text-slate-400">{{ run.message }}</p>
+                        </form>
+                    </article>
 
-                            <div class="overflow-x-auto rounded-lg border border-slate-800">
+                    <article v-if="errorMessage" class="mt-4 rounded-xl border border-[#C24141]/30 bg-[#C24141]/10 p-4">
+                        <p class="text-sm font-medium text-[#C24141]">{{ errorMessage }}</p>
+                    </article>
+
+                    <article v-if="loading" class="mt-4 rounded-xl border border-[#E3E8E7] bg-[#FFFFFF] p-5 shadow-sm">
+                        <p class="text-sm font-medium text-[#2F6F6D]">Procesando metodo {{ selectedMethodMeta.title }}...</p>
+                        <p class="mt-1 text-xs text-[#5F6B6B]">Se estan evaluando iteraciones y validaciones numericas.</p>
+                    </article>
+
+                    <article v-else-if="!hasResult" class="mt-4 rounded-xl border border-dashed border-[#E3E8E7] bg-[#FFFFFF] p-6 text-center">
+                        <h3 class="text-base font-semibold text-[#1F2A2A]">Sin resultados aun</h3>
+                        <p class="mt-2 text-sm text-[#5F6B6B]">
+                            Completa el formulario del metodo seleccionado y presiona Calcular para ver resultados, iteraciones y tablas.
+                        </p>
+                    </article>
+
+                    <article v-else class="mt-4 rounded-xl border border-[#E3E8E7] bg-[#FFFFFF] p-5 shadow-sm">
+                        <h3 class="text-base font-semibold text-[#1F2A2A]">Resultado</h3>
+
+                        <div v-if="!isMultipleRootsResult && !isInterpolationResult && !isEquationSolverResult" class="mt-3 grid gap-2 text-sm sm:grid-cols-2">
+                            <p><span class="text-[#5F6B6B]">Metodo:</span> {{ result.method }}</p>
+                            <p><span class="text-[#5F6B6B]">Exito:</span> <span :class="result.success ? 'text-[#2E8B57]' : 'text-[#D97706]'">{{ result.success ? 'Si' : 'No' }}</span></p>
+                            <p><span class="text-[#5F6B6B]">Raiz:</span> {{ result.root ?? 'N/A' }}</p>
+                            <p><span class="text-[#5F6B6B]">Iteraciones:</span> {{ result.iterations }}</p>
+                            <p><span class="text-[#5F6B6B]">Tolerancia:</span> {{ result.tolerance }}</p>
+                            <p class="sm:col-span-2"><span class="text-[#5F6B6B]">Mensaje:</span> {{ result.message }}</p>
+                        </div>
+
+                        <div v-else-if="isInterpolationResult" class="mt-3 grid gap-2 text-sm sm:grid-cols-2">
+                            <p><span class="text-[#5F6B6B]">Metodo:</span> {{ result.method }}</p>
+                            <p><span class="text-[#5F6B6B]">Exito:</span> <span :class="result.success ? 'text-[#2E8B57]' : 'text-[#D97706]'">{{ result.success ? 'Si' : 'No' }}</span></p>
+                            <p><span class="text-[#5F6B6B]">x:</span> {{ result.x }}</p>
+                            <p><span class="text-[#5F6B6B]">y:</span> {{ result.y ?? 'N/A' }}</p>
+                            <p><span class="text-[#5F6B6B]">Filas:</span> {{ resultSteps.length }}</p>
+                            <p class="sm:col-span-2"><span class="text-[#5F6B6B]">Mensaje:</span> {{ result.message }}</p>
+                        </div>
+
+                        <div v-else-if="isEquationSolverResult" class="mt-3 grid gap-2 text-sm sm:grid-cols-2">
+                            <p><span class="text-[#5F6B6B]">Metodo:</span> {{ result.method }}</p>
+                            <p><span class="text-[#5F6B6B]">Exito:</span> <span :class="result.success ? 'text-[#2E8B57]' : 'text-[#D97706]'">{{ result.success ? 'Si' : 'No' }}</span></p>
+                            <p><span class="text-[#5F6B6B]">x:</span> {{ result.solution?.x ?? 'N/A' }}</p>
+                            <p><span class="text-[#5F6B6B]">y:</span> {{ result.solution?.y ?? 'N/A' }}</p>
+                            <p><span class="text-[#5F6B6B]">z:</span> {{ result.solution?.z ?? 'N/A' }}</p>
+                            <p><span class="text-[#5F6B6B]">Tolerancia:</span> {{ result.tolerance }}</p>
+                            <p><span class="text-[#5F6B6B]">Iteraciones:</span> {{ resultSteps.length }}</p>
+                            <p class="sm:col-span-2"><span class="text-[#5F6B6B]">Mensaje:</span> {{ result.message }}</p>
+                        </div>
+
+                        <div v-else class="mt-3 grid gap-2 text-sm sm:grid-cols-2">
+                            <p><span class="text-[#5F6B6B]">Metodo:</span> {{ result.method }}</p>
+                            <p><span class="text-[#5F6B6B]">Exito global:</span> <span :class="result.success ? 'text-[#2E8B57]' : 'text-[#D97706]'">{{ result.success ? 'Si' : 'No' }}</span></p>
+                            <p><span class="text-[#5F6B6B]">Tolerancia:</span> {{ result.tolerance }}</p>
+                            <p><span class="text-[#5F6B6B]">Tablas generadas:</span> {{ multipleResults.length }}</p>
+                            <p v-if="result.message" class="sm:col-span-2"><span class="text-[#5F6B6B]">Mensaje:</span> {{ result.message }}</p>
+                        </div>
+                    </article>
+
+                    <article v-if="!isMultipleRootsResult && resultSteps.length" class="mt-4 rounded-xl border border-[#E3E8E7] bg-[#FFFFFF] p-5 shadow-sm">
+                        <h3 class="mb-3 text-base font-semibold text-[#1F2A2A]">Tabla de iteraciones</h3>
+                        <div class="overflow-x-auto rounded-lg border border-[#E3E8E7]">
+                            <table class="min-w-full text-left text-xs sm:text-sm">
+                                <thead class="bg-[#F7F9F8] text-[#5F6B6B]">
+                                    <tr>
+                                        <th v-for="column in tableColumns" :key="`head-${column.key}`" class="px-3 py-2 font-semibold">
+                                            {{ column.label }}
+                                        </th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    <tr v-for="row in resultSteps" :key="`row-${row.iteration ?? row.i ?? row.x}`" class="border-t border-[#E3E8E7] text-[#1F2A2A]">
+                                        <td v-for="column in tableColumns" :key="`cell-${column.key}`" class="whitespace-nowrap px-3 py-2">
+                                            {{ row[column.key] ?? '-' }}
+                                        </td>
+                                    </tr>
+                                </tbody>
+                            </table>
+                        </div>
+                    </article>
+
+                    <section v-if="isMultipleRootsResult && multipleResults.length" class="mt-4 space-y-4">
+                        <article
+                            v-for="(run, index) in multipleResults"
+                            :key="`mr-${index}`"
+                            class="rounded-xl border border-[#E3E8E7] bg-[#FFFFFF] p-5 shadow-sm"
+                        >
+                            <div class="mb-3 flex flex-wrap items-center gap-3 text-sm">
+                                <span class="rounded-full bg-[#F7F9F8] px-3 py-1 text-[#2F6F6D]">Inicial: {{ run.initial_value }}</span>
+                                <span class="rounded-full px-3 py-1" :class="run.success ? 'bg-[#2E8B57]/10 text-[#2E8B57]' : 'bg-[#D97706]/10 text-[#D97706]'">
+                                    {{ run.success ? 'Convergente' : 'Sin convergencia' }}
+                                </span>
+                                <span class="rounded-full bg-[#F7F9F8] px-3 py-1 text-[#1F2A2A]">Raiz: {{ run.root ?? 'N/A' }}</span>
+                            </div>
+                            <p class="mb-3 text-xs text-[#5F6B6B]">{{ run.message }}</p>
+
+                            <div class="overflow-x-auto rounded-lg border border-[#E3E8E7]">
                                 <table class="min-w-full text-left text-xs sm:text-sm">
-                                    <thead class="bg-slate-900 text-slate-300">
+                                    <thead class="bg-[#F7F9F8] text-[#5F6B6B]">
                                         <tr>
                                             <th class="px-3 py-2">i</th>
                                             <th class="px-3 py-2">xi</th>
@@ -844,31 +766,35 @@ const historySummary = (item) => {
                                         </tr>
                                     </thead>
                                     <tbody>
-                                        <tr v-for="row in run.iterations" :key="`mr-row-${index}-${row.iteration}`" class="border-t border-slate-800 text-slate-200">
-                                            <td class="px-3 py-2">{{ row.iteration }}</td>
-                                            <td class="px-3 py-2">{{ row.xi }}</td>
-                                            <td class="px-3 py-2">{{ row.f_xi }}</td>
-                                            <td class="px-3 py-2">{{ row.f_prime_xi }}</td>
-                                            <td class="px-3 py-2">{{ row.f_double_prime_xi }}</td>
-                                            <td class="px-3 py-2">{{ row.xr }}</td>
-                                            <td class="px-3 py-2">{{ row.t }}</td>
+                                        <tr
+                                            v-for="row in run.iterations"
+                                            :key="`mr-row-${index}-${row.iteration}`"
+                                            class="border-t border-[#E3E8E7] text-[#1F2A2A]"
+                                        >
+                                            <td class="whitespace-nowrap px-3 py-2">{{ row.iteration }}</td>
+                                            <td class="whitespace-nowrap px-3 py-2">{{ row.xi }}</td>
+                                            <td class="whitespace-nowrap px-3 py-2">{{ row.f_xi }}</td>
+                                            <td class="whitespace-nowrap px-3 py-2">{{ row.f_prime_xi }}</td>
+                                            <td class="whitespace-nowrap px-3 py-2">{{ row.f_double_prime_xi }}</td>
+                                            <td class="whitespace-nowrap px-3 py-2">{{ row.xr }}</td>
+                                            <td class="whitespace-nowrap px-3 py-2">{{ row.t }}</td>
                                         </tr>
                                     </tbody>
                                 </table>
                             </div>
                         </article>
-                    </div>
+                    </section>
 
-                    <div v-if="isMultipleRootsResult && multipleRootsChartPoints.length" class="mt-6 rounded-lg border border-slate-800 bg-slate-950/60 p-3">
-                        <h4 class="mb-2 text-sm font-medium text-slate-200">Grafica f(x)</h4>
-                        <svg viewBox="0 0 640 260" class="h-64 w-full">
+                    <article v-if="isMultipleRootsResult && multipleRootsChartPoints.length" class="mt-4 rounded-xl border border-[#E3E8E7] bg-[#FFFFFF] p-5 shadow-sm">
+                        <h3 class="mb-3 text-base font-semibold text-[#1F2A2A]">Grafica f(x)</h3>
+                        <svg viewBox="0 0 640 260" class="h-64 w-full rounded-lg border border-[#E3E8E7] bg-[#F7F9F8]">
                             <rect x="0" y="0" width="640" height="260" fill="transparent" />
                             <line
                                 :x1="chartPadding"
                                 :y1="chartHeight - chartPadding"
                                 :x2="chartWidth - chartPadding"
                                 :y2="chartHeight - chartPadding"
-                                stroke="#334155"
+                                stroke="#E3E8E7"
                                 stroke-width="1"
                             />
                             <line
@@ -876,7 +802,7 @@ const historySummary = (item) => {
                                 :y1="chartPadding"
                                 :x2="chartPadding"
                                 :y2="chartHeight - chartPadding"
-                                stroke="#334155"
+                                stroke="#E3E8E7"
                                 stroke-width="1"
                             />
                             <line
@@ -885,49 +811,71 @@ const historySummary = (item) => {
                                 :y1="zeroAxisY"
                                 :x2="chartWidth - chartPadding"
                                 :y2="zeroAxisY"
-                                stroke="#64748b"
+                                stroke="#D97706"
                                 stroke-dasharray="4 3"
                                 stroke-width="1"
                             />
-                            <polyline :points="chartPolyline" fill="none" stroke="#22d3ee" stroke-width="2" />
+                            <polyline :points="chartPolyline" fill="none" stroke="#2F6F6D" stroke-width="2" />
                         </svg>
-                    </div>
+                    </article>
                 </section>
 
-                <aside class="rounded-xl border border-slate-800 bg-slate-900/80 p-5 shadow-xl">
-                    <div class="flex items-center justify-between">
-                        <h2 class="text-lg font-medium text-slate-100">Historial</h2>
-                        <button
-                            type="button"
-                            class="text-xs text-slate-300 underline decoration-slate-500 underline-offset-4 hover:text-white"
-                            @click="clearHistory"
-                        >
-                            Limpiar
-                        </button>
-                    </div>
+                <aside class="space-y-6 xl:col-span-4">
+                    <article class="rounded-xl border border-[#E3E8E7] bg-[#FFFFFF] p-5 shadow-sm">
+                        <h3 class="text-base font-semibold text-[#1F2A2A]">Formula activa</h3>
+                        <p class="mt-3 rounded-lg bg-[#F7F9F8] px-3 py-2 font-mono text-xs text-[#1F2A2A] sm:text-sm">
+                            {{ selectedMethodMeta.formula }}
+                        </p>
+                        <p class="mt-2 text-xs text-[#5F6B6B]">{{ selectedMethodMeta.note }}</p>
 
-                    <div class="mt-4 space-y-3">
-                        <div
-                            v-for="(item, index) in history"
-                            :key="`${item.at}-${index}`"
-                            class="rounded-lg border border-slate-800 bg-slate-950/60 p-3"
-                        >
-                            <p class="text-xs text-slate-400">{{ new Date(item.at).toLocaleString() }}</p>
-                            <p class="mt-1 text-sm text-slate-200">{{ item.method }} | f(x)={{ item.function }}</p>
-                            <p class="mt-1 text-xs text-slate-300">{{ historySummary(item) }}, raiz={{ item.root ?? 'N/A' }}</p>
+                        <div class="mt-4 rounded-lg border border-[#E3E8E7] bg-[#F7F9F8] p-3">
+                            <h4 class="text-sm font-semibold text-[#2F6F6D]">Ayuda de sintaxis</h4>
+                            <ul class="mt-2 space-y-1 text-xs text-[#5F6B6B]">
+                                <li>Usa * para multiplicar: <span class="font-mono text-[#1F2A2A]">2*x</span></li>
+                                <li>Usa ^ para potencias: <span class="font-mono text-[#1F2A2A]">x^2</span></li>
+                                <li>Funciones: <span class="font-mono text-[#1F2A2A]">sin(x), cos(x), sqrt(x), pow(x,2)</span></li>
+                            </ul>
+                        </div>
+                    </article>
+
+                    <article class="rounded-xl border border-[#E3E8E7] bg-[#FFFFFF] p-5 shadow-sm">
+                        <div class="mb-3 flex items-center justify-between gap-3">
+                            <h3 class="text-base font-semibold text-[#1F2A2A]">Historial</h3>
                             <button
                                 type="button"
-                                class="mt-2 text-xs text-cyan-300 hover:text-cyan-200"
-                                @click="loadHistoryItem(item)"
+                                class="rounded-md border border-[#E3E8E7] px-2.5 py-1 text-xs font-medium text-[#5F6B6B] transition hover:border-[#4E908D] hover:text-[#2F6F6D]"
+                                @click="clearHistory"
                             >
-                                Cargar
+                                Limpiar
                             </button>
                         </div>
 
-                        <p v-if="history.length === 0" class="text-sm text-slate-400">
-                            Todavia no hay calculos guardados.
-                        </p>
-                    </div>
+                        <div class="space-y-3">
+                            <article
+                                v-for="(item, index) in history"
+                                :key="`${item.at}-${index}`"
+                                class="rounded-lg border border-[#E3E8E7] bg-[#F7F9F8] p-3"
+                            >
+                                <p class="text-[11px] text-[#5F6B6B]">{{ new Date(item.at).toLocaleString() }}</p>
+                                <p class="mt-1 text-sm font-medium text-[#1F2A2A]">{{ item.method }}</p>
+                                <p class="mt-1 text-xs text-[#5F6B6B]">{{ historySummary(item) }}</p>
+                                <p class="mt-1 text-xs" :class="item.success ? 'text-[#2E8B57]' : 'text-[#D97706]'">
+                                    {{ item.success ? 'Exito' : 'Sin convergencia' }} | Resultado: {{ item.root ?? 'N/A' }}
+                                </p>
+                                <button
+                                    type="button"
+                                    class="mt-2 rounded-md bg-[#2F6F6D] px-2.5 py-1 text-xs font-semibold text-white transition hover:bg-[#4E908D]"
+                                    @click="loadHistoryItem(item)"
+                                >
+                                    Cargar
+                                </button>
+                            </article>
+
+                            <p v-if="history.length === 0" class="rounded-lg border border-dashed border-[#E3E8E7] bg-[#F7F9F8] p-3 text-sm text-[#5F6B6B]">
+                                Todavia no hay calculos guardados.
+                            </p>
+                        </div>
+                    </article>
                 </aside>
             </div>
         </div>
