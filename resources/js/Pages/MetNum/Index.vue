@@ -10,6 +10,8 @@ const methodOptions = [
     { value: 'secant', label: 'Secante' },
     { value: 'multiple_roots', label: 'Raices Multiples' },
     { value: 'muller', label: 'Muller' },
+    { value: 'linear_interpolation', label: 'Interpolacion Lineal' },
+    { value: 'lagrange_interpolation', label: 'Interpolacion Lagrange' },
 ];
 
 const form = ref({
@@ -22,6 +24,10 @@ const form = ref({
     x0: '',
     x1: '',
     x2: '',
+    x: '',
+    y0: '',
+    y1: '',
+    y2: '',
     f_prime: '',
     f_double_prime: '',
     x0_1: '',
@@ -39,13 +45,17 @@ const history = ref([]);
 const historyStorageKey = 'metnum-history-v1';
 
 const hasResult = computed(() => result.value !== null);
-const resultSteps = computed(() => result.value?.steps ?? []);
+const resultSteps = computed(() => result.value?.steps ?? result.value?.iterations ?? []);
 const usesInterval = computed(() => ['bisection', 'false_position'].includes(form.value.method));
 const usesNewton = computed(() => form.value.method === 'newton');
 const usesSecant = computed(() => form.value.method === 'secant');
 const usesMultipleRoots = computed(() => form.value.method === 'multiple_roots');
 const usesMuller = computed(() => form.value.method === 'muller');
+const usesLinearInterpolation = computed(() => form.value.method === 'linear_interpolation');
+const usesLagrangeInterpolation = computed(() => form.value.method === 'lagrange_interpolation');
+const usesInterpolation = computed(() => usesLinearInterpolation.value || usesLagrangeInterpolation.value);
 const isMultipleRootsResult = computed(() => result.value?.method === 'multiple_roots');
+const isInterpolationResult = computed(() => ['linear_interpolation', 'lagrange_interpolation'].includes(result.value?.method));
 const multipleResults = computed(() => result.value?.results ?? []);
 const tableColumns = computed(() => {
     const map = {
@@ -103,6 +113,24 @@ const tableColumns = computed(() => {
             { key: 'c', label: 'c' },
             { key: 'x3', label: 'x3' },
             { key: 'err', label: 'Err' },
+        ],
+        linear_interpolation: [
+            { key: 'x', label: 'x' },
+            { key: 'x1', label: 'x1' },
+            { key: 'y1', label: 'y1' },
+            { key: 'x2', label: 'x2' },
+            { key: 'y2', label: 'y2' },
+            { key: 'y', label: 'y' },
+        ],
+        lagrange_interpolation: [
+            { key: 'i', label: 'i' },
+            { key: 'x0', label: 'x0' },
+            { key: 'y0', label: 'y0' },
+            { key: 'x1', label: 'x1' },
+            { key: 'y1', label: 'y1' },
+            { key: 'l0', label: 'L0' },
+            { key: 'l1', label: 'L1' },
+            { key: 'f_x', label: 'f(x)' },
         ],
     };
 
@@ -195,6 +223,10 @@ const loadHistoryItem = (item) => {
         x0: item.x0,
         x1: item.x1,
         x2: item.x2,
+        x: item.x,
+        y0: item.y0,
+        y1: item.y1,
+        y2: item.y2,
         f_prime: item.f_prime,
         f_double_prime: item.f_double_prime,
         x0_1: item.x0_1,
@@ -229,6 +261,10 @@ const calculate = async () => {
             x0: form.value.x0,
             x1: form.value.x1,
             x2: form.value.x2,
+            x: form.value.x,
+            y0: form.value.y0,
+            y1: form.value.y1,
+            y2: form.value.y2,
             f_prime: form.value.f_prime,
             f_double_prime: form.value.f_double_prime,
             x0_1: form.value.x0_1,
@@ -238,7 +274,7 @@ const calculate = async () => {
             tolerance: form.value.tolerance,
             max_iterations: form.value.max_iterations,
             success: response.data.success,
-            root: response.data.root ?? response.data.results?.[0]?.root ?? null,
+            root: response.data.root ?? response.data.results?.[0]?.root ?? response.data.y ?? null,
             message: response.data.message,
             at: new Date().toISOString(),
         });
@@ -271,6 +307,14 @@ const historySummary = (item) => {
         return `x0=[${[item.x0_1, item.x0_2, item.x0_3, item.x0_4].filter((value) => value !== '' && value !== null && value !== undefined).join(', ')}]`;
     }
 
+    if (item.method === 'linear_interpolation') {
+        return `x=${item.x}, x1=${item.x1}, y1=${item.y1}, x2=${item.x2}, y2=${item.y2}`;
+    }
+
+    if (item.method === 'lagrange_interpolation') {
+        return `x=${item.x}, x0=${item.x0}, y0=${item.y0}, x1=${item.x1}, y1=${item.y1}`;
+    }
+
     return '';
 };
 </script>
@@ -289,7 +333,7 @@ const historySummary = (item) => {
                     MetNum
                 </h1>
                 <p class="mt-2 max-w-2xl text-sm text-slate-300 sm:text-base">
-                    Calculo numerico de raices con Biseccion, Regla Falsa, Newton, Secante, Muller y Raices Multiples.
+                    Calculo numerico de raices e interpolaciones con Biseccion, Regla Falsa, Newton, Secante, Muller, Raices Multiples, Interpolacion Lineal y Lagrange.
                 </p>
             </div>
 
@@ -310,7 +354,7 @@ const historySummary = (item) => {
                             </select>
                         </label>
 
-                        <label class="sm:col-span-2">
+                        <label v-if="!usesInterpolation" class="sm:col-span-2">
                             <span class="mb-1 block text-sm text-slate-300">Funcion f(x)</span>
                             <input
                                 v-model="form.function"
@@ -318,6 +362,17 @@ const historySummary = (item) => {
                                 placeholder="x^3 - x - 2"
                                 class="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-slate-100 placeholder-slate-500 focus:border-cyan-400 focus:outline-none"
                                 required
+                            />
+                        </label>
+
+                        <label v-if="usesInterpolation" class="sm:col-span-2">
+                            <span class="mb-1 block text-sm text-slate-300">x</span>
+                            <input
+                                v-model.number="form.x"
+                                type="number"
+                                step="any"
+                                class="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-slate-100 focus:border-cyan-400 focus:outline-none"
+                                :required="usesInterpolation"
                             />
                         </label>
 
@@ -395,6 +450,83 @@ const historySummary = (item) => {
                                 step="any"
                                 class="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-slate-100 focus:border-cyan-400 focus:outline-none"
                                 :required="usesMuller"
+                            />
+                        </label>
+
+                        <label v-if="usesLinearInterpolation || usesLagrangeInterpolation">
+                            <span class="mb-1 block text-sm text-slate-300">x1</span>
+                            <input
+                                v-model.number="form.x1"
+                                type="number"
+                                step="any"
+                                class="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-slate-100 focus:border-cyan-400 focus:outline-none"
+                                :required="usesLinearInterpolation || usesLagrangeInterpolation"
+                            />
+                        </label>
+
+                        <label v-if="usesLinearInterpolation">
+                            <span class="mb-1 block text-sm text-slate-300">y1</span>
+                            <input
+                                v-model.number="form.y1"
+                                type="number"
+                                step="any"
+                                class="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-slate-100 focus:border-cyan-400 focus:outline-none"
+                                :required="usesLinearInterpolation"
+                            />
+                        </label>
+
+                        <label v-if="usesLinearInterpolation">
+                            <span class="mb-1 block text-sm text-slate-300">x2</span>
+                            <input
+                                v-model.number="form.x2"
+                                type="number"
+                                step="any"
+                                class="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-slate-100 focus:border-cyan-400 focus:outline-none"
+                                :required="usesLinearInterpolation"
+                            />
+                        </label>
+
+                        <label v-if="usesLinearInterpolation">
+                            <span class="mb-1 block text-sm text-slate-300">y2</span>
+                            <input
+                                v-model.number="form.y2"
+                                type="number"
+                                step="any"
+                                class="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-slate-100 focus:border-cyan-400 focus:outline-none"
+                                :required="usesLinearInterpolation"
+                            />
+                        </label>
+
+                        <label v-if="usesLagrangeInterpolation">
+                            <span class="mb-1 block text-sm text-slate-300">x0</span>
+                            <input
+                                v-model.number="form.x0"
+                                type="number"
+                                step="any"
+                                class="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-slate-100 focus:border-cyan-400 focus:outline-none"
+                                :required="usesLagrangeInterpolation"
+                            />
+                        </label>
+
+                        <label v-if="usesLagrangeInterpolation">
+                            <span class="mb-1 block text-sm text-slate-300">y0</span>
+                            <input
+                                v-model.number="form.y0"
+                                type="number"
+                                step="any"
+                                class="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-slate-100 focus:border-cyan-400 focus:outline-none"
+                                :required="usesLagrangeInterpolation"
+                            />
+                        </label>
+
+                        <label v-if="usesLagrangeInterpolation">
+                            <span class="mb-1 block text-sm text-slate-300">y1</span>
+                            <input
+                                v-model.number="form.y1"
+                                type="number"
+                                step="any"
+                                class="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-slate-100 focus:border-cyan-400 focus:outline-none"
+                                :required="usesLagrangeInterpolation"
                             />
                         </label>
 
@@ -499,12 +631,21 @@ const historySummary = (item) => {
 
                     <div v-if="hasResult" class="mt-5 rounded-lg border border-slate-800 bg-slate-950/70 p-4">
                         <h3 class="text-sm font-medium text-slate-200">Resultado</h3>
-                        <div v-if="!isMultipleRootsResult" class="mt-2 grid gap-2 text-sm text-slate-300 sm:grid-cols-2">
+                        <div v-if="!isMultipleRootsResult && !isInterpolationResult" class="mt-2 grid gap-2 text-sm text-slate-300 sm:grid-cols-2">
                             <p><span class="text-slate-400">Metodo:</span> {{ result.method }}</p>
                             <p><span class="text-slate-400">Exito:</span> {{ result.success ? 'Si' : 'No' }}</p>
                             <p><span class="text-slate-400">Raiz:</span> {{ result.root ?? 'N/A' }}</p>
                             <p><span class="text-slate-400">Iteraciones:</span> {{ result.iterations }}</p>
                             <p><span class="text-slate-400">Tolerancia:</span> {{ result.tolerance }}</p>
+                            <p class="sm:col-span-2"><span class="text-slate-400">Mensaje:</span> {{ result.message }}</p>
+                        </div>
+
+                        <div v-else-if="isInterpolationResult" class="mt-2 grid gap-2 text-sm text-slate-300 sm:grid-cols-2">
+                            <p><span class="text-slate-400">Metodo:</span> {{ result.method }}</p>
+                            <p><span class="text-slate-400">Exito:</span> {{ result.success ? 'Si' : 'No' }}</p>
+                            <p><span class="text-slate-400">x:</span> {{ result.x }}</p>
+                            <p><span class="text-slate-400">y:</span> {{ result.y ?? 'N/A' }}</p>
+                            <p><span class="text-slate-400">Filas:</span> {{ resultSteps.length }}</p>
                             <p class="sm:col-span-2"><span class="text-slate-400">Mensaje:</span> {{ result.message }}</p>
                         </div>
 
