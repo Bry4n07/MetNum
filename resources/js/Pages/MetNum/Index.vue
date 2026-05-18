@@ -6,6 +6,8 @@ import { Head } from '@inertiajs/vue3';
 const methodOptions = [
     { value: 'bisection', label: 'Biseccion' },
     { value: 'false_position', label: 'Regla Falsa' },
+    { value: 'newton', label: 'Newton' },
+    { value: 'secant', label: 'Secante' },
 ];
 
 const form = ref({
@@ -13,6 +15,9 @@ const form = ref({
     function: '',
     a: '',
     b: '',
+    xi: '',
+    xi_1: '',
+    f_prime: '',
     tolerance: 0.001,
     max_iterations: 100,
 });
@@ -25,6 +30,52 @@ const historyStorageKey = 'metnum-history-v1';
 
 const hasResult = computed(() => result.value !== null);
 const resultSteps = computed(() => result.value?.steps ?? []);
+const usesInterval = computed(() => ['bisection', 'false_position'].includes(form.value.method));
+const usesNewton = computed(() => form.value.method === 'newton');
+const usesSecant = computed(() => form.value.method === 'secant');
+const tableColumns = computed(() => {
+    const map = {
+        bisection: [
+            { key: 'iteration', label: 'i' },
+            { key: 'a', label: 'a' },
+            { key: 'b', label: 'b' },
+            { key: 'xr', label: 'xr' },
+            { key: 'f_a', label: 'f(a)' },
+            { key: 'f_b', label: 'f(b)' },
+            { key: 'f_xr', label: 'f(xr)' },
+            { key: 't', label: 'T' },
+        ],
+        false_position: [
+            { key: 'iteration', label: 'i' },
+            { key: 'a', label: 'a' },
+            { key: 'b', label: 'b' },
+            { key: 'xr', label: 'xr' },
+            { key: 'f_a', label: 'f(a)' },
+            { key: 'f_b', label: 'f(b)' },
+            { key: 'f_xr', label: 'f(xr)' },
+            { key: 't', label: 'T' },
+        ],
+        newton: [
+            { key: 'iteration', label: 'i' },
+            { key: 'xi', label: 'xi' },
+            { key: 'f_xi', label: 'f(xi)' },
+            { key: 'f_prime_xi', label: "f'(xi)" },
+            { key: 'xr', label: 'xr' },
+            { key: 't', label: 'T' },
+        ],
+        secant: [
+            { key: 'iteration', label: 'i' },
+            { key: 'xi_1', label: 'xi_1' },
+            { key: 'xi', label: 'xi' },
+            { key: 'f_xi_1', label: 'f(xi_1)' },
+            { key: 'f_xi', label: 'f(xi)' },
+            { key: 'xr', label: 'xr' },
+            { key: 't', label: 'T' },
+        ],
+    };
+
+    return map[result.value?.method] ?? map.bisection;
+});
 
 onMounted(() => {
     try {
@@ -54,6 +105,9 @@ const loadHistoryItem = (item) => {
         function: item.function,
         a: item.a,
         b: item.b,
+        xi: item.xi,
+        xi_1: item.xi_1,
+        f_prime: item.f_prime,
         tolerance: item.tolerance,
         max_iterations: item.max_iterations,
     };
@@ -77,6 +131,9 @@ const calculate = async () => {
             function: form.value.function,
             a: form.value.a,
             b: form.value.b,
+            xi: form.value.xi,
+            xi_1: form.value.xi_1,
+            f_prime: form.value.f_prime,
             tolerance: form.value.tolerance,
             max_iterations: form.value.max_iterations,
             success: response.data.success,
@@ -90,6 +147,22 @@ const calculate = async () => {
     } finally {
         loading.value = false;
     }
+};
+
+const historySummary = (item) => {
+    if (['bisection', 'false_position'].includes(item.method)) {
+        return `a=${item.a}, b=${item.b}`;
+    }
+
+    if (item.method === 'newton') {
+        return `xi=${item.xi}, f'(x)=${item.f_prime}`;
+    }
+
+    if (item.method === 'secant') {
+        return `xi_1=${item.xi_1}, xi=${item.xi}`;
+    }
+
+    return '';
 };
 </script>
 
@@ -107,7 +180,7 @@ const calculate = async () => {
                     MetNum
                 </h1>
                 <p class="mt-2 max-w-2xl text-sm text-slate-300 sm:text-base">
-                    Calculo numerico de raices con Biseccion y Regla Falsa.
+                    Calculo numerico de raices con Biseccion, Regla Falsa, Newton y Secante.
                 </p>
             </div>
 
@@ -139,25 +212,58 @@ const calculate = async () => {
                             />
                         </label>
 
-                        <label>
+                        <label v-if="usesInterval">
                             <span class="mb-1 block text-sm text-slate-300">a</span>
                             <input
                                 v-model.number="form.a"
                                 type="number"
                                 step="any"
                                 class="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-slate-100 focus:border-cyan-400 focus:outline-none"
-                                required
+                                :required="usesInterval"
                             />
                         </label>
 
-                        <label>
+                        <label v-if="usesInterval">
                             <span class="mb-1 block text-sm text-slate-300">b</span>
                             <input
                                 v-model.number="form.b"
                                 type="number"
                                 step="any"
                                 class="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-slate-100 focus:border-cyan-400 focus:outline-none"
-                                required
+                                :required="usesInterval"
+                            />
+                        </label>
+
+                        <label v-if="usesNewton || usesSecant">
+                            <span class="mb-1 block text-sm text-slate-300">xi</span>
+                            <input
+                                v-model.number="form.xi"
+                                type="number"
+                                step="any"
+                                class="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-slate-100 focus:border-cyan-400 focus:outline-none"
+                                :required="usesNewton || usesSecant"
+                            />
+                        </label>
+
+                        <label v-if="usesSecant">
+                            <span class="mb-1 block text-sm text-slate-300">xi_1</span>
+                            <input
+                                v-model.number="form.xi_1"
+                                type="number"
+                                step="any"
+                                class="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-slate-100 focus:border-cyan-400 focus:outline-none"
+                                :required="usesSecant"
+                            />
+                        </label>
+
+                        <label v-if="usesNewton" class="sm:col-span-2">
+                            <span class="mb-1 block text-sm text-slate-300">Funcion derivada f'(x)</span>
+                            <input
+                                v-model="form.f_prime"
+                                type="text"
+                                placeholder="3*x^2 - 2"
+                                class="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-slate-100 placeholder-slate-500 focus:border-cyan-400 focus:outline-none"
+                                :required="usesNewton"
                             />
                         </label>
 
@@ -214,14 +320,9 @@ const calculate = async () => {
                         <table class="min-w-full text-left text-xs sm:text-sm">
                             <thead class="bg-slate-900 text-slate-300">
                                 <tr>
-                                    <th class="px-3 py-2">Iter</th>
-                                    <th class="px-3 py-2">a</th>
-                                    <th class="px-3 py-2">b</th>
-                                    <th class="px-3 py-2">xr</th>
-                                    <th class="px-3 py-2">f(a)</th>
-                                    <th class="px-3 py-2">f(b)</th>
-                                    <th class="px-3 py-2">f(xr)</th>
-                                    <th class="px-3 py-2">T</th>
+                                    <th v-for="column in tableColumns" :key="`head-${column.key}`" class="px-3 py-2">
+                                        {{ column.label }}
+                                    </th>
                                 </tr>
                             </thead>
                             <tbody>
@@ -230,14 +331,9 @@ const calculate = async () => {
                                     :key="row.iteration"
                                     class="border-t border-slate-800 text-slate-200"
                                 >
-                                    <td class="px-3 py-2">{{ row.iteration }}</td>
-                                    <td class="px-3 py-2">{{ row.a }}</td>
-                                    <td class="px-3 py-2">{{ row.b }}</td>
-                                    <td class="px-3 py-2">{{ row.xr }}</td>
-                                    <td class="px-3 py-2">{{ row.f_a }}</td>
-                                    <td class="px-3 py-2">{{ row.f_b }}</td>
-                                    <td class="px-3 py-2">{{ row.f_xr }}</td>
-                                    <td class="px-3 py-2">{{ row.t ?? '-' }}</td>
+                                    <td v-for="column in tableColumns" :key="`row-${row.iteration}-${column.key}`" class="px-3 py-2">
+                                        {{ row[column.key] ?? '-' }}
+                                    </td>
                                 </tr>
                             </tbody>
                         </table>
@@ -264,7 +360,7 @@ const calculate = async () => {
                         >
                             <p class="text-xs text-slate-400">{{ new Date(item.at).toLocaleString() }}</p>
                             <p class="mt-1 text-sm text-slate-200">{{ item.method }} | f(x)={{ item.function }}</p>
-                            <p class="mt-1 text-xs text-slate-300">a={{ item.a }}, b={{ item.b }}, raiz={{ item.root ?? 'N/A' }}</p>
+                            <p class="mt-1 text-xs text-slate-300">{{ historySummary(item) }}, raiz={{ item.root ?? 'N/A' }}</p>
                             <button
                                 type="button"
                                 class="mt-2 text-xs text-cyan-300 hover:text-cyan-200"
