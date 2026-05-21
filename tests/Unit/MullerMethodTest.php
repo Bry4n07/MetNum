@@ -12,11 +12,14 @@ class MullerMethodTest extends TestCase
     {
         $method = new MullerMethod(new MathEvaluator());
 
-        $result = $method->solve('x^3 - x - 2', 1.0, 1.5, 2.0, 0.001, 100);
+        $result = $method->solve('x^3 + 2*x^2 + 10*x - 20', 0.0, 1.0, 2.0, 0.001, 100);
 
         $this->assertTrue($result['success']);
         $this->assertSame('muller', $result['method']);
-        $this->assertEqualsWithDelta(1.5213, $result['root'], 0.01);
+        $this->assertSame(3, $result['iterations']);
+        $this->assertEqualsWithDelta(1.368808, $result['root'], 0.001);
+        $lastStep = $result['steps'][count($result['steps']) - 1];
+        $this->assertEqualsWithDelta(0.000161, $lastStep['err'], 0.0001);
         $this->assertNotEmpty($result['steps']);
     }
 

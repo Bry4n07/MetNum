@@ -58,7 +58,7 @@ class FalsePositionMethod
                 't' => $t,
             ];
 
-            if (abs($fxr) < $tolerance || ($t !== null && $t < $tolerance)) {
+            if ($t !== null && $t <= $tolerance) {
                 return [
                     'method' => 'false_position',
                     'root' => $xr,
@@ -86,7 +86,7 @@ class FalsePositionMethod
             'root' => $previousXr,
             'tolerance' => $tolerance,
             'iterations' => $maxIterations,
-            'message' => 'Regla Falsa no convergio en el maximo de iteraciones.',
+            'message' => 'No se alcanzó la tolerancia en el número máximo de iteraciones.',
             'success' => false,
             'steps' => $steps,
         ];

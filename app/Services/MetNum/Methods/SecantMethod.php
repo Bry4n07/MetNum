@@ -49,7 +49,7 @@ class SecantMethod
                 't' => $t,
             ];
 
-            if (abs($this->evaluator->evaluate($function, $xr)) < $tolerance || $t < $tolerance) {
+            if ($t <= $tolerance) {
                 return [
                     'method' => 'secant',
                     'root' => $xr,
@@ -70,7 +70,7 @@ class SecantMethod
             'root' => $xi,
             'tolerance' => $tolerance,
             'iterations' => $maxIterations,
-            'message' => 'Secante no convergio en el maximo de iteraciones.',
+            'message' => 'No se alcanzó la tolerancia en el número máximo de iteraciones.',
             'success' => false,
             'steps' => $steps,
         ];

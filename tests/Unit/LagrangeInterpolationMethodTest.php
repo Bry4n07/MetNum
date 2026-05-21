@@ -11,11 +11,11 @@ class LagrangeInterpolationMethodTest extends TestCase
     {
         $method = new LagrangeInterpolationMethod();
 
-        $result = $method->solve(3.0, 2.0, 4.0, 4.0, 8.0);
+        $result = $method->solve(7.5, 5.0, 1.519, 10.0, 1.307);
 
         $this->assertTrue($result['success']);
         $this->assertSame('lagrange_interpolation', $result['method']);
-        $this->assertEqualsWithDelta(6.0, $result['y'], 1e-10);
+        $this->assertEqualsWithDelta(1.413, $result['y'], 0.001);
         $this->assertCount(1, $result['iterations']);
     }
 

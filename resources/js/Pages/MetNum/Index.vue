@@ -122,6 +122,9 @@ const isMultipleRootsResult = computed(() => result.value?.method === 'multiple_
 const isInterpolationResult = computed(() => ['linear_interpolation', 'lagrange_interpolation'].includes(result.value?.method));
 const isEquationSolverResult = computed(() => result.value?.method === 'equation_solver');
 const multipleResults = computed(() => result.value?.results ?? []);
+const multipleRootsScanPoints = computed(() => (isMultipleRootsResult.value ? (result.value?.scan_points ?? []) : []));
+const multipleRootsDetectedPairs = computed(() => (isMultipleRootsResult.value ? (result.value?.detected_pairs ?? []) : []));
+const multipleRootsSuggestedInitialValues = computed(() => (isMultipleRootsResult.value ? (result.value?.suggested_initial_values ?? []) : []));
 const selectedMethodMeta = computed(() => methodMeta[form.value.method] ?? methodMeta.bisection);
 
 const tableColumns = computed(() => {
@@ -339,12 +342,140 @@ const clearHistory = () => {
     localStorage.removeItem(historyStorageKey);
 };
 
+const formatNumberDisplay = (value) => {
+    if (typeof value !== 'number' || !Number.isFinite(value)) {
+        return value;
+    }
+
+    return value.toFixed(4);
+};
+
+const formatDisplayValue = (value) => {
+    if (value === null || value === undefined || value === '') {
+        return '-';
+    }
+
+    if (typeof value === 'number') {
+        return formatNumberDisplay(value);
+    }
+
+    return value;
+};
+
+const formatTableCell = (value, key) => {
+    if (value === null || value === undefined || value === '') {
+        return '-';
+    }
+
+    if (key === 'iteration' || key === 'i') {
+        return value;
+    }
+
+    return formatDisplayValue(value);
+};
+
+const buildPayload = () => {
+    const base = {
+        method: form.value.method,
+    };
+
+    const withToleranceAndIterations = {
+        ...base,
+        tolerance: form.value.tolerance,
+        max_iterations: form.value.max_iterations,
+    };
+
+    switch (form.value.method) {
+        case 'bisection':
+        case 'false_position':
+            return {
+                ...withToleranceAndIterations,
+                function: form.value.function,
+                a: form.value.a,
+                b: form.value.b,
+            };
+        case 'newton':
+            return {
+                ...withToleranceAndIterations,
+                function: form.value.function,
+                f_prime: form.value.f_prime,
+                xi: form.value.xi,
+            };
+        case 'secant':
+            return {
+                ...withToleranceAndIterations,
+                function: form.value.function,
+                xi_1: form.value.xi_1,
+                xi: form.value.xi,
+            };
+        case 'muller':
+            return {
+                ...withToleranceAndIterations,
+                function: form.value.function,
+                x0: form.value.x0,
+                x1: form.value.x1,
+                x2: form.value.x2,
+            };
+        case 'multiple_roots':
+            return {
+                ...withToleranceAndIterations,
+                function: form.value.function,
+                f_prime: form.value.f_prime,
+                f_double_prime: form.value.f_double_prime,
+                x0_1: form.value.x0_1,
+                x0_2: form.value.x0_2,
+                x0_3: form.value.x0_3,
+                x0_4: form.value.x0_4,
+            };
+        case 'linear_interpolation':
+            return {
+                ...base,
+                x: form.value.x,
+                x1: form.value.x1,
+                y1: form.value.y1,
+                x2: form.value.x2,
+                y2: form.value.y2,
+            };
+        case 'lagrange_interpolation':
+            return {
+                ...base,
+                x: form.value.x,
+                x0: form.value.x0,
+                y0: form.value.y0,
+                x1: form.value.x1,
+                y1: form.value.y1,
+            };
+        case 'equation_solver':
+            return {
+                ...withToleranceAndIterations,
+                a11: form.value.a11,
+                a12: form.value.a12,
+                a13: form.value.a13,
+                b1: form.value.b1,
+                a21: form.value.a21,
+                a22: form.value.a22,
+                a23: form.value.a23,
+                b2: form.value.b2,
+                a31: form.value.a31,
+                a32: form.value.a32,
+                a33: form.value.a33,
+                b3: form.value.b3,
+                x0: form.value.x0,
+                y0: form.value.y0,
+                z0: form.value.z0,
+            };
+        default:
+            return withToleranceAndIterations;
+    }
+};
+
 const calculate = async () => {
     loading.value = true;
     errorMessage.value = '';
+    const payload = buildPayload();
 
     try {
-        const response = await axios.post('/metnum/calculate', form.value);
+        const response = await axios.post('/metnum/calculate', payload);
         result.value = response.data;
 
         addToHistory({
@@ -397,7 +528,16 @@ const calculate = async () => {
         });
     } catch (error) {
         result.value = null;
-        errorMessage.value = error?.response?.data?.message ?? 'No se pudo realizar el calculo.';
+        const validationErrors = error?.response?.data?.errors;
+
+        if (validationErrors && typeof validationErrors === 'object') {
+            const firstFieldErrors = Object.values(validationErrors)[0];
+            errorMessage.value = Array.isArray(firstFieldErrors)
+                ? firstFieldErrors[0]
+                : String(firstFieldErrors);
+        } else {
+            errorMessage.value = error?.response?.data?.message ?? 'No se pudo realizar el calculo.';
+        }
     } finally {
         loading.value = false;
     }
@@ -405,37 +545,38 @@ const calculate = async () => {
 
 const historySummary = (item) => {
     if (['bisection', 'false_position'].includes(item.method)) {
-        return `a=${item.a}, b=${item.b}`;
+        return `a=${formatDisplayValue(item.a)}, b=${formatDisplayValue(item.b)}`;
     }
 
     if (item.method === 'newton') {
-        return `xi=${item.xi}, f'(x)=${item.f_prime}`;
+        return `xi=${formatDisplayValue(item.xi)}, f'(x)=${item.f_prime}`;
     }
 
     if (item.method === 'secant') {
-        return `xi_1=${item.xi_1}, xi=${item.xi}`;
+        return `xi_1=${formatDisplayValue(item.xi_1)}, xi=${formatDisplayValue(item.xi)}`;
     }
 
     if (item.method === 'muller') {
-        return `x0=${item.x0}, x1=${item.x1}, x2=${item.x2}`;
+        return `x0=${formatDisplayValue(item.x0)}, x1=${formatDisplayValue(item.x1)}, x2=${formatDisplayValue(item.x2)}`;
     }
 
     if (item.method === 'multiple_roots') {
         return `x0=[${[item.x0_1, item.x0_2, item.x0_3, item.x0_4]
             .filter((value) => value !== '' && value !== null && value !== undefined)
+            .map((value) => formatDisplayValue(value))
             .join(', ')}]`;
     }
 
     if (item.method === 'linear_interpolation') {
-        return `x=${item.x}, x1=${item.x1}, y1=${item.y1}, x2=${item.x2}, y2=${item.y2}`;
+        return `x=${formatDisplayValue(item.x)}, x1=${formatDisplayValue(item.x1)}, y1=${formatDisplayValue(item.y1)}, x2=${formatDisplayValue(item.x2)}, y2=${formatDisplayValue(item.y2)}`;
     }
 
     if (item.method === 'lagrange_interpolation') {
-        return `x=${item.x}, x0=${item.x0}, y0=${item.y0}, x1=${item.x1}, y1=${item.y1}`;
+        return `x=${formatDisplayValue(item.x)}, x0=${formatDisplayValue(item.x0)}, y0=${formatDisplayValue(item.y0)}, x1=${formatDisplayValue(item.x1)}, y1=${formatDisplayValue(item.y1)}`;
     }
 
     if (item.method === 'equation_solver') {
-        return `x0=${item.x0 ?? 0}, y0=${item.y0 ?? 0}, z0=${item.z0 ?? 0}`;
+        return `x0=${formatDisplayValue(item.x0 ?? 0)}, y0=${formatDisplayValue(item.y0 ?? 0)}, z0=${formatDisplayValue(item.z0 ?? 0)}`;
     }
 
     return '';
@@ -624,7 +765,7 @@ const historySummary = (item) => {
                                 <input v-model.number="form.x0_4" type="number" step="any" class="w-full rounded-lg border border-[#E3E8E7] bg-[#FFFFFF] px-3 py-2 text-sm text-[#1F2A2A] outline-none transition focus:border-[#4E908D] focus:ring-2 focus:ring-[#4E908D]/20" />
                             </label>
 
-                            <label>
+                            <label v-if="!usesInterpolation">
                                 <span class="mb-1 block text-sm font-medium text-[#5F6B6B]">Tolerancia</span>
                                 <input
                                     v-model.number="form.tolerance"
@@ -635,7 +776,7 @@ const historySummary = (item) => {
                                 />
                             </label>
 
-                            <label>
+                            <label v-if="!usesInterpolation">
                                 <span class="mb-1 block text-sm font-medium text-[#5F6B6B]">Max iteraciones</span>
                                 <input
                                     v-model.number="form.max_iterations"
@@ -680,38 +821,83 @@ const historySummary = (item) => {
                         <div v-if="!isMultipleRootsResult && !isInterpolationResult && !isEquationSolverResult" class="mt-3 grid gap-2 text-sm sm:grid-cols-2">
                             <p><span class="text-[#5F6B6B]">Metodo:</span> {{ result.method }}</p>
                             <p><span class="text-[#5F6B6B]">Exito:</span> <span :class="result.success ? 'text-[#2E8B57]' : 'text-[#D97706]'">{{ result.success ? 'Si' : 'No' }}</span></p>
-                            <p><span class="text-[#5F6B6B]">Raiz:</span> {{ result.root ?? 'N/A' }}</p>
+                            <p><span class="text-[#5F6B6B]">Raiz:</span> {{ result.root === null ? 'N/A' : formatDisplayValue(result.root) }}</p>
                             <p><span class="text-[#5F6B6B]">Iteraciones:</span> {{ result.iterations }}</p>
-                            <p><span class="text-[#5F6B6B]">Tolerancia:</span> {{ result.tolerance }}</p>
-                            <p class="sm:col-span-2"><span class="text-[#5F6B6B]">Mensaje:</span> {{ result.message }}</p>
+                            <p><span class="text-[#5F6B6B]">Tolerancia:</span> {{ formatDisplayValue(result.tolerance) }}</p>
+                            <p v-if="result.success === false && result.message" class="sm:col-span-2"><span class="text-[#5F6B6B]">Mensaje:</span> {{ result.message }}</p>
                         </div>
 
                         <div v-else-if="isInterpolationResult" class="mt-3 grid gap-2 text-sm sm:grid-cols-2">
                             <p><span class="text-[#5F6B6B]">Metodo:</span> {{ result.method }}</p>
                             <p><span class="text-[#5F6B6B]">Exito:</span> <span :class="result.success ? 'text-[#2E8B57]' : 'text-[#D97706]'">{{ result.success ? 'Si' : 'No' }}</span></p>
-                            <p><span class="text-[#5F6B6B]">x:</span> {{ result.x }}</p>
-                            <p><span class="text-[#5F6B6B]">y:</span> {{ result.y ?? 'N/A' }}</p>
+                            <p><span class="text-[#5F6B6B]">x:</span> {{ formatDisplayValue(result.x) }}</p>
+                            <p><span class="text-[#5F6B6B]">y:</span> {{ result.y === null ? 'N/A' : formatDisplayValue(result.y) }}</p>
                             <p><span class="text-[#5F6B6B]">Filas:</span> {{ resultSteps.length }}</p>
-                            <p class="sm:col-span-2"><span class="text-[#5F6B6B]">Mensaje:</span> {{ result.message }}</p>
+                            <p v-if="result.success === false && result.message" class="sm:col-span-2"><span class="text-[#5F6B6B]">Mensaje:</span> {{ result.message }}</p>
                         </div>
 
                         <div v-else-if="isEquationSolverResult" class="mt-3 grid gap-2 text-sm sm:grid-cols-2">
                             <p><span class="text-[#5F6B6B]">Metodo:</span> {{ result.method }}</p>
                             <p><span class="text-[#5F6B6B]">Exito:</span> <span :class="result.success ? 'text-[#2E8B57]' : 'text-[#D97706]'">{{ result.success ? 'Si' : 'No' }}</span></p>
-                            <p><span class="text-[#5F6B6B]">x:</span> {{ result.solution?.x ?? 'N/A' }}</p>
-                            <p><span class="text-[#5F6B6B]">y:</span> {{ result.solution?.y ?? 'N/A' }}</p>
-                            <p><span class="text-[#5F6B6B]">z:</span> {{ result.solution?.z ?? 'N/A' }}</p>
-                            <p><span class="text-[#5F6B6B]">Tolerancia:</span> {{ result.tolerance }}</p>
+                            <p><span class="text-[#5F6B6B]">x:</span> {{ result.solution?.x === undefined ? 'N/A' : formatDisplayValue(result.solution?.x) }}</p>
+                            <p><span class="text-[#5F6B6B]">y:</span> {{ result.solution?.y === undefined ? 'N/A' : formatDisplayValue(result.solution?.y) }}</p>
+                            <p><span class="text-[#5F6B6B]">z:</span> {{ result.solution?.z === undefined ? 'N/A' : formatDisplayValue(result.solution?.z) }}</p>
+                            <p><span class="text-[#5F6B6B]">Tolerancia:</span> {{ formatDisplayValue(result.tolerance) }}</p>
                             <p><span class="text-[#5F6B6B]">Iteraciones:</span> {{ resultSteps.length }}</p>
-                            <p class="sm:col-span-2"><span class="text-[#5F6B6B]">Mensaje:</span> {{ result.message }}</p>
+                            <p v-if="result.success === false && result.message" class="sm:col-span-2"><span class="text-[#5F6B6B]">Mensaje:</span> {{ result.message }}</p>
                         </div>
 
                         <div v-else class="mt-3 grid gap-2 text-sm sm:grid-cols-2">
                             <p><span class="text-[#5F6B6B]">Metodo:</span> {{ result.method }}</p>
                             <p><span class="text-[#5F6B6B]">Exito global:</span> <span :class="result.success ? 'text-[#2E8B57]' : 'text-[#D97706]'">{{ result.success ? 'Si' : 'No' }}</span></p>
-                            <p><span class="text-[#5F6B6B]">Tolerancia:</span> {{ result.tolerance }}</p>
+                            <p><span class="text-[#5F6B6B]">Tolerancia:</span> {{ formatDisplayValue(result.tolerance) }}</p>
                             <p><span class="text-[#5F6B6B]">Tablas generadas:</span> {{ multipleResults.length }}</p>
-                            <p v-if="result.message" class="sm:col-span-2"><span class="text-[#5F6B6B]">Mensaje:</span> {{ result.message }}</p>
+                            <p v-if="result.success === false && result.message" class="sm:col-span-2"><span class="text-[#5F6B6B]">Mensaje:</span> {{ result.message }}</p>
+                        </div>
+                    </article>
+
+                    <article v-if="isMultipleRootsResult && multipleRootsScanPoints.length" class="mt-4 rounded-xl border border-[#E3E8E7] bg-[#FFFFFF] p-5 shadow-sm">
+                        <h3 class="mb-3 text-base font-semibold text-[#1F2A2A]">Tabla de búsqueda (-9 a 9)</h3>
+                        <div class="overflow-x-auto rounded-lg border border-[#E3E8E7]">
+                            <table class="min-w-full text-left text-xs sm:text-sm">
+                                <thead class="bg-[#F7F9F8] text-[#5F6B6B]">
+                                    <tr>
+                                        <th class="px-3 py-2 font-semibold">x</th>
+                                        <th class="px-3 py-2 font-semibold">f(x)</th>
+                                        <th class="px-3 py-2 font-semibold">signo</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    <tr
+                                        v-for="point in multipleRootsScanPoints"
+                                        :key="`scan-${point.x}`"
+                                        class="border-t border-[#E3E8E7] text-[#1F2A2A]"
+                                    >
+                                        <td class="whitespace-nowrap px-3 py-2">{{ point.x }}</td>
+                                        <td class="whitespace-nowrap px-3 py-2">{{ point.fx === null ? 'N/A' : formatDisplayValue(point.fx) }}</td>
+                                        <td class="whitespace-nowrap px-3 py-2">{{ point.sign }}</td>
+                                    </tr>
+                                </tbody>
+                            </table>
+                        </div>
+
+                        <div class="mt-4 grid gap-3 text-sm sm:grid-cols-2">
+                            <p>
+                                <span class="text-[#5F6B6B]">Pares detectados:</span>
+                                {{
+                                    multipleRootsDetectedPairs.length
+                                        ? multipleRootsDetectedPairs.map((pair) => `(${pair.from}, ${pair.to})`).join(', ')
+                                        : 'Ninguno'
+                                }}
+                            </p>
+                            <p>
+                                <span class="text-[#5F6B6B]">xi sugeridos:</span>
+                                {{
+                                    multipleRootsSuggestedInitialValues.length
+                                        ? multipleRootsSuggestedInitialValues.map((value) => formatDisplayValue(value)).join(', ')
+                                        : 'Ninguno'
+                                }}
+                            </p>
                         </div>
                     </article>
 
@@ -729,7 +915,7 @@ const historySummary = (item) => {
                                 <tbody>
                                     <tr v-for="row in resultSteps" :key="`row-${row.iteration ?? row.i ?? row.x}`" class="border-t border-[#E3E8E7] text-[#1F2A2A]">
                                         <td v-for="column in tableColumns" :key="`cell-${column.key}`" class="whitespace-nowrap px-3 py-2">
-                                            {{ row[column.key] ?? '-' }}
+                                            {{ formatTableCell(row[column.key], column.key) }}
                                         </td>
                                     </tr>
                                 </tbody>
@@ -744,13 +930,13 @@ const historySummary = (item) => {
                             class="rounded-xl border border-[#E3E8E7] bg-[#FFFFFF] p-5 shadow-sm"
                         >
                             <div class="mb-3 flex flex-wrap items-center gap-3 text-sm">
-                                <span class="rounded-full bg-[#F7F9F8] px-3 py-1 text-[#2F6F6D]">Inicial: {{ run.initial_value }}</span>
+                                <span class="rounded-full bg-[#F7F9F8] px-3 py-1 text-[#2F6F6D]">Inicial: {{ formatDisplayValue(run.initial_value) }}</span>
                                 <span class="rounded-full px-3 py-1" :class="run.success ? 'bg-[#2E8B57]/10 text-[#2E8B57]' : 'bg-[#D97706]/10 text-[#D97706]'">
                                     {{ run.success ? 'Convergente' : 'Sin convergencia' }}
                                 </span>
-                                <span class="rounded-full bg-[#F7F9F8] px-3 py-1 text-[#1F2A2A]">Raiz: {{ run.root ?? 'N/A' }}</span>
+                                <span class="rounded-full bg-[#F7F9F8] px-3 py-1 text-[#1F2A2A]">Raiz: {{ run.root === null ? 'N/A' : formatDisplayValue(run.root) }}</span>
                             </div>
-                            <p class="mb-3 text-xs text-[#5F6B6B]">{{ run.message }}</p>
+                            <p v-if="run.success === false && run.message" class="mb-3 text-xs text-[#5F6B6B]">{{ run.message }}</p>
 
                             <div class="overflow-x-auto rounded-lg border border-[#E3E8E7]">
                                 <table class="min-w-full text-left text-xs sm:text-sm">
@@ -772,12 +958,12 @@ const historySummary = (item) => {
                                             class="border-t border-[#E3E8E7] text-[#1F2A2A]"
                                         >
                                             <td class="whitespace-nowrap px-3 py-2">{{ row.iteration }}</td>
-                                            <td class="whitespace-nowrap px-3 py-2">{{ row.xi }}</td>
-                                            <td class="whitespace-nowrap px-3 py-2">{{ row.f_xi }}</td>
-                                            <td class="whitespace-nowrap px-3 py-2">{{ row.f_prime_xi }}</td>
-                                            <td class="whitespace-nowrap px-3 py-2">{{ row.f_double_prime_xi }}</td>
-                                            <td class="whitespace-nowrap px-3 py-2">{{ row.xr }}</td>
-                                            <td class="whitespace-nowrap px-3 py-2">{{ row.t }}</td>
+                                            <td class="whitespace-nowrap px-3 py-2">{{ formatDisplayValue(row.xi) }}</td>
+                                            <td class="whitespace-nowrap px-3 py-2">{{ formatDisplayValue(row.f_xi) }}</td>
+                                            <td class="whitespace-nowrap px-3 py-2">{{ formatDisplayValue(row.f_prime_xi) }}</td>
+                                            <td class="whitespace-nowrap px-3 py-2">{{ formatDisplayValue(row.f_double_prime_xi) }}</td>
+                                            <td class="whitespace-nowrap px-3 py-2">{{ formatDisplayValue(row.xr) }}</td>
+                                            <td class="whitespace-nowrap px-3 py-2">{{ formatDisplayValue(row.t) }}</td>
                                         </tr>
                                     </tbody>
                                 </table>
@@ -860,7 +1046,7 @@ const historySummary = (item) => {
                                 <p class="mt-1 text-sm font-medium text-[#1F2A2A]">{{ item.method }}</p>
                                 <p class="mt-1 text-xs text-[#5F6B6B]">{{ historySummary(item) }}</p>
                                 <p class="mt-1 text-xs" :class="item.success ? 'text-[#2E8B57]' : 'text-[#D97706]'">
-                                    {{ item.success ? 'Exito' : 'Sin convergencia' }} | Resultado: {{ item.root ?? 'N/A' }}
+                                    {{ item.success ? 'Exito' : 'Sin convergencia' }} | Resultado: {{ item.root === null ? 'N/A' : formatDisplayValue(item.root) }}
                                 </p>
                                 <button
                                     type="button"

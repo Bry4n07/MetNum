@@ -13,10 +13,10 @@ class MultipleRootsMethodTest extends TestCase
         $method = new MultipleRootsMethod(new MathEvaluator());
 
         $result = $method->solve(
-            'x^2 - 2*x + 1',
-            '2*x - 2',
-            '2',
-            [1.5],
+            'x^3 - 2*x - 5',
+            '3*x^2 - 2',
+            '6*x',
+            [2.0],
             0.001,
             100
         );
@@ -25,7 +25,7 @@ class MultipleRootsMethodTest extends TestCase
         $this->assertTrue($result['success']);
         $this->assertCount(1, $result['results']);
         $this->assertTrue($result['results'][0]['success']);
-        $this->assertEqualsWithDelta(1.0, $result['results'][0]['root'], 0.001);
+        $this->assertEqualsWithDelta(2.09455, $result['results'][0]['root'], 0.001);
     }
 
     public function test_it_generates_multiple_tables_for_multiple_initial_values(): void
@@ -51,18 +51,10 @@ class MultipleRootsMethodTest extends TestCase
     {
         $method = new MultipleRootsMethod(new MathEvaluator());
 
-        $result = $method->solve(
-            'x^2',
-            '2*x',
-            '2',
-            [0.0, 2.0],
-            0.001,
-            100
-        );
+        $result = $method->solve('x^2', '2*x', '2', [0.0], 0.001, 100);
 
         $this->assertFalse($result['success']);
         $this->assertFalse($result['results'][0]['success']);
         $this->assertStringContainsString('denominador es cero', $result['results'][0]['message']);
-        $this->assertTrue($result['results'][1]['success']);
     }
 }

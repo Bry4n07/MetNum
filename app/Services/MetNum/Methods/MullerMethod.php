@@ -89,7 +89,7 @@ class MullerMethod
             }
 
             $x3 = $x2 + ((-2 * $c) / $denominator);
-            $err = $x3 == 0.0 ? INF : abs(($x3 - $x2) / $x3) * 100;
+            $err = abs($x3 - $x2);
 
             $steps[] = [
                 'iteration' => $i,

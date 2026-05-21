@@ -51,7 +51,7 @@ class BisectionMethod
                 't' => $t,
             ];
 
-            if (abs($fxr) < $tolerance || ($t !== null && $t < $tolerance)) {
+            if ($t !== null && $t <= $tolerance) {
                 return [
                     'method' => 'bisection',
                     'root' => $xr,
@@ -79,7 +79,7 @@ class BisectionMethod
             'root' => $previousXr,
             'tolerance' => $tolerance,
             'iterations' => $maxIterations,
-            'message' => 'Biseccion no convergio en el maximo de iteraciones.',
+            'message' => 'No se alcanzó la tolerancia en el número máximo de iteraciones.',
             'success' => false,
             'steps' => $steps,
         ];

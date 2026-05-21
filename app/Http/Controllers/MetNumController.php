@@ -105,16 +105,44 @@ class MetNumController extends Controller
         $maxIterations = isset($validated['max_iterations']) ? (int) $validated['max_iterations'] : 100;
 
         $evaluator = new MathEvaluator();
+        $multipleRootsScanData = [
+            'scan_points' => [],
+            'detected_pairs' => [],
+            'suggested_initial_values' => [],
+        ];
 
         try {
+            if ($method === 'multiple_roots') {
+                $multipleRootsScanData = $this->scanInitialValues($evaluator, $function, $tolerance);
+                $suggestedValues = $multipleRootsScanData['suggested_initial_values'];
+                $resolvedInitialValues = [];
+
+                foreach ($initialValues as $value) {
+                    $this->addUniqueValue($resolvedInitialValues, (float) $value);
+                }
+
+                foreach ($suggestedValues as $suggestedValue) {
+                    if (count($resolvedInitialValues) >= 4) {
+                        break;
+                    }
+
+                    $this->addUniqueValue($resolvedInitialValues, $suggestedValue);
+                }
+
+                $initialValues = $resolvedInitialValues;
+            }
+
             if ($method === 'multiple_roots' && $initialValues === []) {
                 return response()->json([
                     'success' => false,
                     'method' => 'multiple_roots',
                     'tolerance' => $tolerance,
                     'results' => [],
-                    'message' => 'Debes ingresar al menos un valor inicial.',
+                    'message' => 'No se encontraron valores iniciales sugeridos en el rango de -9 a 9.',
                     'chart_points' => [],
+                    'scan_points' => $multipleRootsScanData['scan_points'],
+                    'detected_pairs' => $multipleRootsScanData['detected_pairs'],
+                    'suggested_initial_values' => $multipleRootsScanData['suggested_initial_values'],
                 ], 422);
             }
 
@@ -155,6 +183,12 @@ class MetNumController extends Controller
                 ),
             };
 
+            if ($method === 'multiple_roots') {
+                $result['scan_points'] = $multipleRootsScanData['scan_points'];
+                $result['detected_pairs'] = $multipleRootsScanData['detected_pairs'];
+                $result['suggested_initial_values'] = $multipleRootsScanData['suggested_initial_values'];
+            }
+
             return response()->json($result);
         } catch (Throwable $exception) {
             if ($method === 'multiple_roots') {
@@ -165,6 +199,9 @@ class MetNumController extends Controller
                     'results' => [],
                     'message' => $exception->getMessage(),
                     'chart_points' => [],
+                    'scan_points' => $multipleRootsScanData['scan_points'],
+                    'detected_pairs' => $multipleRootsScanData['detected_pairs'],
+                    'suggested_initial_values' => $multipleRootsScanData['suggested_initial_values'],
                 ], 422);
             }
 
@@ -200,5 +237,86 @@ class MetNumController extends Controller
                 'steps' => [],
             ], 422);
         }
+    }
+
+    private function scanInitialValues(MathEvaluator $evaluator, string $function, float $tolerance): array
+    {
+        $scanPoints = [];
+        $detectedPairs = [];
+        $suggested = [];
+        $nearZeroThreshold = max($tolerance, 1e-8);
+        $evaluatedValues = [];
+
+        for ($x = -9; $x <= 9; $x++) {
+            $fx = null;
+
+            try {
+                $candidate = $evaluator->evaluate($function, (float) $x);
+                $fx = is_finite($candidate) ? $candidate : null;
+            } catch (Throwable) {
+                $fx = null;
+            }
+
+            $evaluatedValues[$x] = $fx;
+
+            $sign = '?';
+            if ($fx !== null) {
+                if (abs($fx) <= $nearZeroThreshold) {
+                    $sign = '0';
+                    $this->addUniqueValue($suggested, (float) $x);
+                } else {
+                    $sign = $fx > 0 ? '+' : '-';
+                }
+            }
+
+            $scanPoints[] = [
+                'x' => $x,
+                'fx' => $fx,
+                'sign' => $sign,
+            ];
+        }
+
+        for ($x = -9; $x <= 8; $x++) {
+            $fxCurrent = $evaluatedValues[$x] ?? null;
+            $fxNext = $evaluatedValues[$x + 1] ?? null;
+
+            if ($fxCurrent === null || $fxNext === null) {
+                continue;
+            }
+
+            if (($fxCurrent * $fxNext) < 0) {
+                $detectedPairs[] = [
+                    'from' => $x,
+                    'to' => $x + 1,
+                ];
+
+                if (count($suggested) < 4) {
+                    $this->addUniqueValue($suggested, (float) $x);
+                }
+
+                if (count($suggested) < 4) {
+                    $this->addUniqueValue($suggested, (float) ($x + 1));
+                }
+            }
+        }
+
+        return [
+            'scan_points' => $scanPoints,
+            'detected_pairs' => $detectedPairs,
+            'suggested_initial_values' => array_slice($suggested, 0, 4),
+        ];
+    }
+
+    private function addUniqueValue(array &$values, float $candidate): bool
+    {
+        foreach ($values as $existing) {
+            if (abs($existing - $candidate) < 1e-8) {
+                return false;
+            }
+        }
+
+        $values[] = $candidate;
+
+        return true;
     }
 }

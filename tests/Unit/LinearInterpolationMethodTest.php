@@ -11,11 +11,11 @@ class LinearInterpolationMethodTest extends TestCase
     {
         $method = new LinearInterpolationMethod();
 
-        $result = $method->solve(3.0, 2.0, 4.0, 4.0, 8.0);
+        $result = $method->solve(3.5, 3.0, 91.0, 4.0, 135.0);
 
         $this->assertTrue($result['success']);
         $this->assertSame('linear_interpolation', $result['method']);
-        $this->assertEqualsWithDelta(6.0, $result['y'], 1e-10);
+        $this->assertEqualsWithDelta(113.0, $result['y'], 1e-10);
         $this->assertCount(1, $result['iterations']);
     }
 

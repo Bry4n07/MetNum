@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Controllers\MetNumController;
 use App\Http\Controllers\ProfileController;
 use Illuminate\Foundation\Application;
 use Illuminate\Support\Facades\Route;
@@ -14,6 +15,9 @@ Route::get('/', function () {
     ]);
 });
 
+Route::get('/metnum', [MetNumController::class, 'index'])->name('metnum.index');
+Route::post('/metnum/calculate', [MetNumController::class, 'calculate'])->name('metnum.calculate');
+
 Route::get('/dashboard', function () {
     return Inertia::render('Dashboard');
 })->middleware(['auth', 'verified'])->name('dashboard');
@@ -24,7 +28,7 @@ Route::middleware('auth')->group(function () {
     Route::delete('/profile', [ProfileController::class, 'destroy'])->name('profile.destroy');
 });
 
-Route::get('calculadora', function(){
+Route::get('/calculadora', function () {
     return Inertia::render('Calculadora');
 });
 
