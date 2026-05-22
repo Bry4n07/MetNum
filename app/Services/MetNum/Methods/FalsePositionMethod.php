@@ -37,6 +37,8 @@ class FalsePositionMethod
         $previousXr = null;
 
         for ($i = 1; $i <= $maxIterations; $i++) {
+            $fa = $this->evaluator->evaluate($function, $a);
+            $fb = $this->evaluator->evaluate($function, $b);
             $denominator = $fb - $fa;
 
             if ($denominator == 0.0) {
@@ -72,10 +74,8 @@ class FalsePositionMethod
 
             if ($fa * $fxr < 0) {
                 $b = $xr;
-                $fb = $fxr;
             } else {
                 $a = $xr;
-                $fa = $fxr;
             }
 
             $previousXr = $xr;

@@ -36,6 +36,8 @@ class BisectionMethod
         $previousXr = null;
 
         for ($i = 1; $i <= $maxIterations; $i++) {
+            $fa = $this->evaluator->evaluate($function, $a);
+            $fb = $this->evaluator->evaluate($function, $b);
             $xr = ($a + $b) / 2;
             $fxr = $this->evaluator->evaluate($function, $xr);
             $t = $previousXr === null ? null : abs($xr - $previousXr);
@@ -65,10 +67,8 @@ class BisectionMethod
 
             if ($fa * $fxr < 0) {
                 $b = $xr;
-                $fb = $fxr;
             } else {
                 $a = $xr;
-                $fa = $fxr;
             }
 
             $previousXr = $xr;

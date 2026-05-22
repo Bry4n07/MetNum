@@ -12,13 +12,29 @@ class MultipleRootsMethod
 
     public function solve(
         string $function,
-        string $derivativeFunction,
-        string $secondDerivativeFunction,
+        ?string $derivativeFunction,
+        ?string $secondDerivativeFunction,
         array $initialValues,
         float $tolerance = 0.001,
         int $maxIterations = 100
     ): array {
         $results = [];
+        $manualFirstDerivative = $derivativeFunction !== null && trim($derivativeFunction) !== '';
+        $manualSecondDerivative = $secondDerivativeFunction !== null && trim($secondDerivativeFunction) !== '';
+        $symbolicFirstDerivative = $manualFirstDerivative ? null : $this->evaluator->derivePolynomial($function, 1);
+        $symbolicSecondDerivative = $manualSecondDerivative ? null : $this->evaluator->derivePolynomial($function, 2);
+        $firstDerivativeSource = $manualFirstDerivative
+            ? 'manual'
+            : ($symbolicFirstDerivative !== null ? 'symbolic' : 'numeric');
+        $secondDerivativeSource = $manualSecondDerivative
+            ? 'manual'
+            : ($symbolicSecondDerivative !== null ? 'symbolic' : 'numeric');
+        $firstDerivativeExpression = $manualFirstDerivative
+            ? trim((string) $derivativeFunction)
+            : $symbolicFirstDerivative;
+        $secondDerivativeExpression = $manualSecondDerivative
+            ? trim((string) $secondDerivativeFunction)
+            : $symbolicSecondDerivative;
 
         foreach ($initialValues as $initialValue) {
             $xi = (float) $initialValue;
@@ -26,11 +42,19 @@ class MultipleRootsMethod
             $root = null;
             $message = 'No se alcanzó la tolerancia en el número máximo de iteraciones.';
             $success = false;
+            $finalFirstDerivative = null;
+            $finalSecondDerivative = null;
 
             for ($i = 1; $i <= $maxIterations; $i++) {
                 $fXi = $this->evaluator->evaluate($function, $xi);
-                $fPrimeXi = $this->evaluator->evaluate($derivativeFunction, $xi);
-                $fDoublePrimeXi = $this->evaluator->evaluate($secondDerivativeFunction, $xi);
+                $fPrimeXi = $manualFirstDerivative
+                    ? $this->evaluator->evaluate((string) $derivativeFunction, $xi)
+                    : $this->evaluator->approximateFirstDerivative($function, $xi);
+                $fDoublePrimeXi = $manualSecondDerivative
+                    ? $this->evaluator->evaluate((string) $secondDerivativeFunction, $xi)
+                    : $this->evaluator->approximateSecondDerivative($function, $xi);
+                $finalFirstDerivative = $fPrimeXi;
+                $finalSecondDerivative = $fDoublePrimeXi;
                 $denominator = ($fPrimeXi ** 2) - ($fXi * $fDoublePrimeXi);
 
                 if ($denominator == 0.0) {
@@ -68,6 +92,8 @@ class MultipleRootsMethod
                 'iterations' => $rows,
                 'message' => $message,
                 'success' => $success,
+                'final_f_prime_value' => $finalFirstDerivative,
+                'final_f_double_prime_value' => $finalSecondDerivative,
             ];
         }
 
@@ -84,6 +110,12 @@ class MultipleRootsMethod
             'method' => 'multiple_roots',
             'tolerance' => $tolerance,
             'results' => $results,
+            'first_derivative_source' => $firstDerivativeSource,
+            'second_derivative_source' => $secondDerivativeSource,
+            'first_derivative_expression' => $firstDerivativeExpression,
+            'second_derivative_expression' => $secondDerivativeExpression,
+            'final_first_derivative_value' => $results[0]['final_f_prime_value'] ?? null,
+            'final_second_derivative_value' => $results[0]['final_f_double_prime_value'] ?? null,
             'chart_points' => $this->generateChartPoints($function, $initialValues),
         ];
     }

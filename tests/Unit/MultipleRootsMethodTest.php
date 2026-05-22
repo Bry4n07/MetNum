@@ -26,6 +26,10 @@ class MultipleRootsMethodTest extends TestCase
         $this->assertCount(1, $result['results']);
         $this->assertTrue($result['results'][0]['success']);
         $this->assertEqualsWithDelta(2.09455, $result['results'][0]['root'], 0.001);
+        $this->assertSame('manual', $result['first_derivative_source']);
+        $this->assertSame('manual', $result['second_derivative_source']);
+        $this->assertSame('3*x^2 - 2', $result['first_derivative_expression']);
+        $this->assertSame('6*x', $result['second_derivative_expression']);
     }
 
     public function test_it_generates_multiple_tables_for_multiple_initial_values(): void
@@ -56,5 +60,50 @@ class MultipleRootsMethodTest extends TestCase
         $this->assertFalse($result['success']);
         $this->assertFalse($result['results'][0]['success']);
         $this->assertStringContainsString('denominador es cero', $result['results'][0]['message']);
+    }
+
+    public function test_it_uses_automatic_derivatives_when_they_are_empty(): void
+    {
+        $method = new MultipleRootsMethod(new MathEvaluator());
+
+        $result = $method->solve(
+            'x^3 - 2*x - 5',
+            '',
+            '',
+            [2.0],
+            0.001,
+            100
+        );
+
+        $this->assertCount(1, $result['results']);
+        $this->assertTrue($result['results'][0]['success']);
+        $this->assertEqualsWithDelta(2.09455, $result['results'][0]['root'], 0.001);
+        $this->assertSame('symbolic', $result['first_derivative_source']);
+        $this->assertSame('symbolic', $result['second_derivative_source']);
+        $this->assertSame('3*x^2 - 2', $result['first_derivative_expression']);
+        $this->assertSame('6*x', $result['second_derivative_expression']);
+        $this->assertIsNumeric($result['results'][0]['final_f_prime_value']);
+        $this->assertIsNumeric($result['results'][0]['final_f_double_prime_value']);
+        $this->assertIsNumeric($result['final_first_derivative_value']);
+        $this->assertIsNumeric($result['final_second_derivative_value']);
+    }
+
+    public function test_it_marks_derivatives_as_numeric_when_symbolic_expression_is_not_supported(): void
+    {
+        $method = new MultipleRootsMethod(new MathEvaluator());
+
+        $result = $method->solve(
+            'sin(x)',
+            '',
+            '',
+            [2.0],
+            0.001,
+            20
+        );
+
+        $this->assertSame('numeric', $result['first_derivative_source']);
+        $this->assertSame('numeric', $result['second_derivative_source']);
+        $this->assertNull($result['first_derivative_expression']);
+        $this->assertNull($result['second_derivative_expression']);
     }
 }

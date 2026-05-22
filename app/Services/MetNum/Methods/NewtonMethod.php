@@ -12,16 +12,28 @@ class NewtonMethod
 
     public function solve(
         string $function,
-        string $derivativeFunction,
+        ?string $derivativeFunction,
         float $xi,
         float $tolerance = 0.001,
         int $maxIterations = 100
     ): array {
         $steps = [];
+        $manualDerivative = $derivativeFunction !== null && trim($derivativeFunction) !== '';
+        $symbolicDerivative = $manualDerivative ? null : $this->evaluator->derivePolynomial($function, 1);
+        $derivativeSource = $manualDerivative
+            ? 'manual'
+            : ($symbolicDerivative !== null ? 'symbolic' : 'numeric');
+        $derivativeExpression = $manualDerivative
+            ? trim((string) $derivativeFunction)
+            : $symbolicDerivative;
+        $lastDerivativeValue = null;
 
         for ($i = 1; $i <= $maxIterations; $i++) {
             $fXi = $this->evaluator->evaluate($function, $xi);
-            $fPrimeXi = $this->evaluator->evaluate($derivativeFunction, $xi);
+            $fPrimeXi = $manualDerivative
+                ? $this->evaluator->evaluate((string) $derivativeFunction, $xi)
+                : $this->evaluator->approximateFirstDerivative($function, $xi);
+            $lastDerivativeValue = $fPrimeXi;
 
             if ($fPrimeXi == 0.0) {
                 return [
@@ -32,6 +44,9 @@ class NewtonMethod
                     'message' => 'No se puede continuar con Newton: f\'(xi) es cero.',
                     'success' => false,
                     'steps' => $steps,
+                    'derivative_source' => $derivativeSource,
+                    'derivative_expression' => $derivativeExpression,
+                    'final_derivative_value' => $lastDerivativeValue,
                 ];
             }
 
@@ -56,6 +71,9 @@ class NewtonMethod
                     'message' => 'Newton convergio correctamente.',
                     'success' => true,
                     'steps' => $steps,
+                    'derivative_source' => $derivativeSource,
+                    'derivative_expression' => $derivativeExpression,
+                    'final_derivative_value' => $lastDerivativeValue,
                 ];
             }
 
@@ -70,6 +88,9 @@ class NewtonMethod
             'message' => 'No se alcanzó la tolerancia en el número máximo de iteraciones.',
             'success' => false,
             'steps' => $steps,
+            'derivative_source' => $derivativeSource,
+            'derivative_expression' => $derivativeExpression,
+            'final_derivative_value' => $lastDerivativeValue,
         ];
     }
 }

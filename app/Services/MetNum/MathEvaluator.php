@@ -42,6 +42,213 @@ class MathEvaluator
         return $numericResult;
     }
 
+    public function approximateFirstDerivative(string $expression, float $x, float $h = 0.00001): float
+    {
+        $forward = $this->evaluate($expression, $x + $h);
+        $backward = $this->evaluate($expression, $x - $h);
+
+        return ($forward - $backward) / (2 * $h);
+    }
+
+    public function approximateSecondDerivative(string $expression, float $x, float $h = 0.00001): float
+    {
+        $forward = $this->evaluate($expression, $x + $h);
+        $center = $this->evaluate($expression, $x);
+        $backward = $this->evaluate($expression, $x - $h);
+
+        return ($forward - (2 * $center) + $backward) / ($h ** 2);
+    }
+
+    /**
+     * Returns a symbolic derivative for simple polynomial expressions in x.
+     * If expression is not a supported polynomial, returns null.
+     */
+    public function derivePolynomial(string $expression, int $order = 1): ?string
+    {
+        if ($order < 1) {
+            return null;
+        }
+
+        $terms = $this->parsePolynomialTerms($expression);
+        if ($terms === null) {
+            return null;
+        }
+
+        $derivedTerms = $terms;
+        for ($i = 0; $i < $order; $i++) {
+            $derivedTerms = $this->derivePolynomialTerms($derivedTerms);
+        }
+
+        return $this->formatPolynomialTerms($derivedTerms);
+    }
+
+    private function parsePolynomialTerms(string $expression): ?array
+    {
+        $normalized = strtolower(str_replace(' ', '', trim($expression)));
+
+        if ($normalized === '') {
+            return null;
+        }
+
+        // Only very simple polynomial characters are allowed for symbolic derivation.
+        if (!preg_match('/^[0-9x+\-*^\.]+$/', $normalized)) {
+            return null;
+        }
+
+        if (str_contains($normalized, '/') || str_contains($normalized, '(') || str_contains($normalized, ')') || str_contains($normalized, ',')) {
+            return null;
+        }
+
+        // Reject words/functions and unknown symbols.
+        if (preg_match('/[a-wyz]/', $normalized)) {
+            return null;
+        }
+
+        if ($normalized[0] !== '+' && $normalized[0] !== '-') {
+            $normalized = '+' . $normalized;
+        }
+
+        preg_match_all('/[+-][^+-]+/', $normalized, $matches);
+        $parts = $matches[0] ?? [];
+
+        if ($parts === []) {
+            return null;
+        }
+
+        $termsByExponent = [];
+
+        foreach ($parts as $part) {
+            $sign = $part[0] === '-' ? -1.0 : 1.0;
+            $body = substr($part, 1);
+            if ($body === '') {
+                return null;
+            }
+
+            $coefficient = 0.0;
+            $exponent = 0;
+
+            if (preg_match('/^\d+(?:\.\d+)?$/', $body)) {
+                $coefficient = $sign * (float) $body;
+                $exponent = 0;
+            } elseif (preg_match('/^x(?:\^(\d+))?$/', $body, $termMatch)) {
+                $coefficient = $sign;
+                $exponent = isset($termMatch[1]) ? (int) $termMatch[1] : 1;
+            } elseif (preg_match('/^(\d+(?:\.\d+)?)\*x(?:\^(\d+))?$/', $body, $termMatch)) {
+                $coefficient = $sign * (float) $termMatch[1];
+                $exponent = isset($termMatch[2]) ? (int) $termMatch[2] : 1;
+            } else {
+                return null;
+            }
+
+            if ($exponent < 0) {
+                return null;
+            }
+
+            if (!array_key_exists($exponent, $termsByExponent)) {
+                $termsByExponent[$exponent] = 0.0;
+            }
+
+            $termsByExponent[$exponent] += $coefficient;
+        }
+
+        // Remove near-zero coefficients
+        foreach ($termsByExponent as $exp => $coef) {
+            if (abs($coef) < 1e-12) {
+                unset($termsByExponent[$exp]);
+            }
+        }
+
+        return $termsByExponent;
+    }
+
+    private function derivePolynomialTerms(array $termsByExponent): array
+    {
+        $derived = [];
+
+        foreach ($termsByExponent as $exponent => $coefficient) {
+            $exp = (int) $exponent;
+            if ($exp <= 0) {
+                continue;
+            }
+
+            $newExponent = $exp - 1;
+            $newCoefficient = $coefficient * $exp;
+
+            if (!array_key_exists($newExponent, $derived)) {
+                $derived[$newExponent] = 0.0;
+            }
+
+            $derived[$newExponent] += $newCoefficient;
+        }
+
+        foreach ($derived as $exp => $coef) {
+            if (abs($coef) < 1e-12) {
+                unset($derived[$exp]);
+            }
+        }
+
+        return $derived;
+    }
+
+    private function formatPolynomialTerms(array $termsByExponent): string
+    {
+        if ($termsByExponent === []) {
+            return '0';
+        }
+
+        krsort($termsByExponent, SORT_NUMERIC);
+        $segments = [];
+
+        foreach ($termsByExponent as $exponent => $coefficient) {
+            if (!is_finite($coefficient) || abs($coefficient) < 1e-12) {
+                continue;
+            }
+
+            $exp = (int) $exponent;
+            $absCoefficient = abs($coefficient);
+            $sign = $coefficient < 0 ? '-' : '+';
+
+            $termBody = '';
+            if ($exp === 0) {
+                $termBody = $this->formatPolynomialNumber($absCoefficient);
+            } elseif ($exp === 1) {
+                $factor = abs($absCoefficient - 1.0) < 1e-12 ? '' : ($this->formatPolynomialNumber($absCoefficient) . '*');
+                $termBody = $factor . 'x';
+            } else {
+                $factor = abs($absCoefficient - 1.0) < 1e-12 ? '' : ($this->formatPolynomialNumber($absCoefficient) . '*');
+                $termBody = $factor . 'x^' . $exp;
+            }
+
+            $segments[] = ['sign' => $sign, 'body' => $termBody];
+        }
+
+        if ($segments === []) {
+            return '0';
+        }
+
+        $expression = '';
+        foreach ($segments as $index => $segment) {
+            if ($index === 0) {
+                $expression .= $segment['sign'] === '-' ? '-'.$segment['body'] : $segment['body'];
+                continue;
+            }
+
+            $expression .= $segment['sign'] === '-' ? ' - '.$segment['body'] : ' + '.$segment['body'];
+        }
+
+        return $expression;
+    }
+
+    private function formatPolynomialNumber(float $number): string
+    {
+        if (abs($number - round($number)) < 1e-12) {
+            return (string) (int) round($number);
+        }
+
+        $formatted = rtrim(rtrim(number_format($number, 12, '.', ''), '0'), '.');
+        return $formatted === '' ? '0' : $formatted;
+    }
+
     private function tokenize(string $expression, float $x): array
     {
         $tokens = [];
